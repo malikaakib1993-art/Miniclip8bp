@@ -1,11 +1,16 @@
+
+
+
 package com.example.eightballai.capture
 
 import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -16,7 +21,11 @@ import android.os.IBinder
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
-import android.graphics.PixelFormat
+
+import org.opencv.android.OpenCVLoader
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.imgproc.Imgproc
 
 class CaptureService : Service() {
 
@@ -39,12 +48,16 @@ class CaptureService : Service() {
     private var workerThread: HandlerThread? = null
     private var workerHandler: Handler? = null
 
-    private var frameCount = 0L
+    @Volatile
     private var isCapturing = false
+
+    private var openCvReady = false
+    private var frameCount = 0L
+    private var processedCount = 0L
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
-            Log.i(TAG, "Screen capture permission revoked or session stopped")
+            Log.i(TAG, "Screen capture stopped by system")
             releaseCapture()
             stopSelf()
         }
@@ -58,6 +71,15 @@ class CaptureService : Service() {
             start()
         }
         workerHandler = Handler(workerThread!!.looper)
+
+        openCvReady = try {
+            OpenCVLoader.initLocal()
+        } catch (e: Exception) {
+            Log.e(TAG, "OpenCV initialization failed", e)
+            false
+        }
+
+        Log.i(TAG, "OpenCV ready: $openCvReady")
     }
 
     override fun onStartCommand(
@@ -85,7 +107,7 @@ class CaptureService : Service() {
                     intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
 
                 if (resultCode != Activity.RESULT_OK || resultData == null) {
-                    Log.e(TAG, "Screen capture permission data missing")
+                    Log.e(TAG, "Screen capture permission missing")
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -143,7 +165,7 @@ class CaptureService : Service() {
 
         imageReader?.setOnImageAvailableListener({ reader ->
 
-            var image: android.media.Image? = null
+            var image: Image? = null
 
             try {
                 image = reader.acquireLatestImage()
@@ -151,13 +173,16 @@ class CaptureService : Service() {
                 if (image != null && isCapturing) {
                     frameCount++
 
-                    // Phase 1: Verify that real screen frames are arriving.
-                    // Phase 2 will send these frames to table detection.
+                    // Process every third frame to reduce phone load.
+                    if (frameCount % 3L == 0L && openCvReady) {
+                        processFrame(image)
+                    }
+
                     if (frameCount % 60L == 0L) {
                         Log.i(
                             TAG,
-                            "Captured $frameCount frames: " +
-                                "${image.width}x${image.height}"
+                            "Frames received: $frameCount, " +
+                                "processed: $processedCount"
                         )
                     }
                 }
@@ -192,15 +217,97 @@ class CaptureService : Service() {
 
         isCapturing = true
         frameCount = 0L
+        processedCount = 0L
 
-        Log.i(TAG, "Screen capture started: ${width}x${height}")
+        Log.i(TAG, "Capture started: ${width}x${height}")
+    }
+
+    private fun processFrame(image: Image) {
+
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+
+        val width = image.width
+        val height = image.height
+
+        if (pixelStride != 4) {
+            Log.w(TAG, "Unsupported pixel stride: $pixelStride")
+            return
+        }
+
+        val rowBytes = width * 4
+        val rgbaBytes = ByteArray(rowBytes * height)
+        val rowBuffer = ByteArray(rowBytes)
+
+        for (y in 0 until height) {
+            buffer.position(y * rowStride)
+            buffer.get(rowBuffer, 0, rowBytes)
+
+            System.arraycopy(
+                rowBuffer,
+                0,
+                rgbaBytes,
+                y * rowBytes,
+                rowBytes
+            )
+        }
+
+        val rgba = Mat(height, width, CvType.CV_8UC4)
+        val gray = Mat()
+        val blurred = Mat()
+        val edges = Mat()
+
+        try {
+            rgba.put(0, 0, rgbaBytes)
+
+            // Convert captured screen to grayscale.
+            Imgproc.cvtColor(
+                rgba,
+                gray,
+                Imgproc.COLOR_RGBA2GRAY
+            )
+
+            // Reduce image noise.
+            Imgproc.GaussianBlur(
+                gray,
+                blurred,
+                org.opencv.core.Size(5.0, 5.0),
+                0.0
+            )
+
+            // Extract visible edges for later table analysis.
+            Imgproc.Canny(
+                blurred,
+                edges,
+                60.0,
+                150.0
+            )
+
+            processedCount++
+
+            if (processedCount % 30L == 0L) {
+                Log.i(
+                    TAG,
+                    "OpenCV processed $processedCount frames: " +
+                        "${width}x${height}"
+                )
+            }
+
+        } finally {
+            rgba.release()
+            gray.release()
+            blurred.release()
+            edges.release()
+        }
     }
 
     private fun startForegroundNotification() {
 
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("8 Ball Pool AI")
-            .setContentText("Screen analysis is running")
+            .setContentText("Live screen image processing is running")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setOngoing(true)
             .build()
@@ -222,9 +329,7 @@ class CaptureService : Service() {
                 CHANNEL_ID,
                 "Screen Capture",
                 NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Notification for active screen capture"
-            }
+            )
 
             val notificationManager =
                 getSystemService(NotificationManager::class.java)
@@ -260,7 +365,7 @@ class CaptureService : Service() {
         }
         projection = null
 
-        Log.i(TAG, "Screen capture stopped")
+        Log.i(TAG, "Screen capture released")
     }
 
     override fun onDestroy() {
@@ -275,4 +380,3 @@ class CaptureService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
-
