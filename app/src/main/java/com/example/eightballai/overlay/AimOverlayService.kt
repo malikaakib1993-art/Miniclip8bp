@@ -58,7 +58,7 @@ class AimOverlayService : Service() {
         intent: Intent?,
         flags: Int,
         startId: Int
-    ): Int = START_STICKY
+    ): Int = START_NOT_STICKY
 
     override fun onDestroy() {
         guide?.let { wm.removeView(it) }

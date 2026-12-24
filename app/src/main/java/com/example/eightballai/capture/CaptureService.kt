@@ -47,6 +47,9 @@ class CaptureService : Service() {
         private const val CHANNEL_ID = "screen_capture_channel"
         private const val NOTIFICATION_ID = 8101
         private const val TAG = "8BallCapture"
+
+        /** Analyse at most 8 frames a second, so the phone stays cooler. */
+        private const val MIN_FRAME_GAP_MS = 125L
     }
 
     private var projection: MediaProjection? = null
@@ -77,6 +80,7 @@ class CaptureService : Service() {
     private var openCvReady = false
     private var frameCount = 0L
     private var processedCount = 0L
+    private var lastProcessedMs = 0L
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -233,8 +237,9 @@ class CaptureService : Service() {
 
                     frameCount++
 
-                    // Process every second frame for responsive tracking while keeping thermals low.
-                    if (frameCount % 2L == 0L && openCvReady) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (openCvReady && now - lastProcessedMs >= MIN_FRAME_GAP_MS) {
+                        lastProcessedMs = now
                         processFrame(image)
                     }
 

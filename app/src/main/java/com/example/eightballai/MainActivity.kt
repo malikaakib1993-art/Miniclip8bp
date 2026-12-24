@@ -76,6 +76,13 @@ class MainActivity : Activity() {
         })
 
         root.addView(Button(this).apply {
+            text = "Stop Floating Aim Guide"
+            setOnClickListener {
+                stopService(Intent(this@MainActivity, AimOverlayService::class.java))
+            }
+        })
+
+        root.addView(Button(this).apply {
             text = "Open Offline Practice"
             setOnClickListener {
                 startActivity(

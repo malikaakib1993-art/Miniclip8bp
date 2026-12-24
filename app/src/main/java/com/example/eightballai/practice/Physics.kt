@@ -29,6 +29,7 @@ object PoolTable {
     )
 
     val cueSpot = Pt(0.5, 0.5)
+    val rackSpot = Pt(1.5, 0.5)
 
     fun pocketRadius(p: Pt) = if (p.x == 1.0) SIDE_POCKET_RADIUS else CORNER_POCKET_RADIUS
 
@@ -52,8 +53,24 @@ object PoolTable {
         !inPocket(x, y) && others.none { hypot(x - it.x, y - it.y) < BALL_RADIUS * 2 }
 }
 
+/**
+ * Where the cue tip strikes the cue ball, each from -1 to 1.
+ * [side]: left to right as the shooter sees it. [top]: draw (-1) to follow (+1).
+ */
+data class Spin(val side: Double = 0.0, val top: Double = 0.0) {
+    /** The tip cannot strike outside the ball, so keep the point inside a circle. */
+    fun limited(): Spin {
+        val d = hypot(side, top)
+        return if (d <= 1.0) this else Spin(side / d, top / d)
+    }
+
+    companion object {
+        val NONE = Spin()
+    }
+}
+
 /** One shot, advanced in fixed steps so the preview and the real shot give the same result. */
-class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double) {
+class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double, spin: Spin = Spin.NONE) {
 
     private val n = balls.size
     private val ids = IntArray(n) { balls[it].id }
@@ -65,12 +82,24 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double) {
     private val rails = IntArray(n)
     private var leftover = 0.0
 
+    private val cueIndex = ids.indexOf(CUE_ID)
+    private var sideSpin = spin.limited().side
+    private val topSpin = spin.limited().top
+
+    /** Speed that follow or draw still has to give the cue ball after it hits a ball. */
+    private var pendingX = 0.0
+    private var pendingY = 0.0
+
     val potted = mutableListOf<Int>()
     var firstHit: Int? = null
         private set
 
+    /** True once any ball touches a cushion after the cue ball's first hit. */
+    var railAfterHit = false
+        private set
+
     init {
-        val cue = ids.indexOf(CUE_ID)
+        val cue = cueIndex
         if (cue >= 0) {
             val speed = MAX_SPEED * power.coerceIn(0.0, 1.0)
             val a = Math.toRadians(angleDegrees)
@@ -111,9 +140,32 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double) {
         }
     }
 
-    private fun isRolling(i: Int) = vx[i] != 0.0 || vy[i] != 0.0
+    private fun isRolling(i: Int) =
+        vx[i] != 0.0 || vy[i] != 0.0 || (i == cueIndex && (pendingX != 0.0 || pendingY != 0.0))
+
+    private fun applyTopSpin() {
+        val left = hypot(pendingX, pendingY)
+        if (left == 0.0) return
+        val part = (SPIN_ACCELERATION * STEP / left).coerceAtMost(1.0)
+        vx[cueIndex] += pendingX * part
+        vy[cueIndex] += pendingY * part
+        if (part == 1.0) {
+            pendingX = 0.0
+            pendingY = 0.0
+        } else {
+            pendingX -= pendingX * part
+            pendingY -= pendingY * part
+        }
+    }
+
+    private fun countRail(i: Int) {
+        rails[i]++
+        if (firstHit != null) railAfterHit = true
+        if (i == cueIndex) sideSpin *= SIDE_SPIN_KEPT
+    }
 
     private fun moveBall(i: Int) {
+        if (i == cueIndex) applyTopSpin()
         x[i] += vx[i] * STEP
         y[i] += vy[i] * STEP
 
@@ -121,18 +173,24 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double) {
             inPlay[i] = false
             vx[i] = 0.0
             vy[i] = 0.0
+            if (i == cueIndex) {
+                pendingX = 0.0
+                pendingY = 0.0
+            }
             potted += ids[i]
             return
         }
 
         val r = PoolTable.BALL_RADIUS
         if ((x[i] < r && vx[i] < 0) || (x[i] > PoolTable.WIDTH - r && vx[i] > 0)) {
+            if (i == cueIndex) vy[i] += vx[i] * sideSpin * SIDE_SPIN_KICK
             vx[i] = -vx[i] * CUSHION
-            rails[i]++
+            countRail(i)
         }
         if ((y[i] < r && vy[i] < 0) || (y[i] > PoolTable.HEIGHT - r && vy[i] > 0)) {
+            if (i == cueIndex) vx[i] -= vy[i] * sideSpin * SIDE_SPIN_KICK
             vy[i] = -vy[i] * CUSHION
-            rails[i]++
+            countRail(i)
         }
         x[i] = x[i].coerceIn(r, PoolTable.WIDTH - r)
         y[i] = y[i].coerceIn(r, PoolTable.HEIGHT - r)
@@ -165,6 +223,11 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double) {
 
         val closing = (vx[i] - vx[j]) * nx + (vy[i] - vy[j]) * ny
         if (closing <= 0) return
+        if (firstHit == null && (i == cueIndex || j == cueIndex)) {
+            // Follow or draw acts along the line the cue ball was travelling on.
+            pendingX = vx[cueIndex] * topSpin * TOP_SPIN_KICK
+            pendingY = vy[cueIndex] * topSpin * TOP_SPIN_KICK
+        }
         val impulse = closing * (1 + BALL_BOUNCE) / 2
         vx[i] -= impulse * nx
         vy[i] -= impulse * ny
@@ -183,6 +246,10 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double) {
         private const val FRICTION = 0.5
         private const val CUSHION = 0.8
         private const val BALL_BOUNCE = 0.95
+        private const val TOP_SPIN_KICK = 0.45
+        private const val SIDE_SPIN_KICK = 0.45
+        private const val SIDE_SPIN_KEPT = 0.5
+        private const val SPIN_ACCELERATION = 4.0
     }
 }
 
@@ -194,8 +261,8 @@ data class Prediction(
     val potted: List<Int>,
 )
 
-fun predict(balls: List<PoolBall>, angle: Double, power: Double): Prediction {
-    val sim = Simulation(balls, angle, power)
+fun predict(balls: List<PoolBall>, angle: Double, power: Double, spin: Spin = Spin.NONE): Prediction {
+    val sim = Simulation(balls, angle, power, spin)
     val cuePath = mutableListOf<Pt>()
     val hitPath = mutableListOf<Pt>()
     sim.position(CUE_ID)?.let { cuePath += it }

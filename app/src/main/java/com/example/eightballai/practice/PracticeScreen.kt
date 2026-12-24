@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +43,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val Background = Color(0xFF101820)
@@ -75,7 +77,8 @@ fun PracticeScreen(game: PracticeGame) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Offline practice", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-            ChipRow(PracticeGame.Mode.entries, game.mode, { it.label }) { game.mode = it }
+            ChipRow(PracticeGame.Mode.entries, game.mode, { it.label }) { game.changeMode(it) }
+            game.match?.let { MatchBar(it) }
             Table(game, Modifier.align(Alignment.CenterHorizontally))
             Text(statusText(game), color = Accent, modifier = Modifier.testTag("status"))
 
@@ -100,8 +103,9 @@ fun PracticeScreen(game: PracticeGame) {
                 valueRange = PracticeGame.MIN_POWER.toFloat()..1f,
                 enabled = !game.moving,
             )
+            SpinControl(game)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = game::shoot, enabled = !game.moving) { Text("Shoot") }
+                Button(onClick = game::shoot, enabled = game.canShoot) { Text("Shoot") }
                 OutlinedButton(onClick = game::reset) { Text("Reset table") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -110,7 +114,7 @@ fun PracticeScreen(game: PracticeGame) {
             }
 
             when (game.mode) {
-                PracticeGame.Mode.AIM -> Unit
+                PracticeGame.Mode.AIM, PracticeGame.Mode.MATCH -> Unit
                 PracticeGame.Mode.BOT -> {
                     Text("Bot difficulty", color = Color.White)
                     ChipRow(Difficulty.entries, game.difficulty, { it.label }) { game.difficulty = it }
@@ -127,15 +131,76 @@ fun PracticeScreen(game: PracticeGame) {
             }
 
             Text(
-                "Drag on the table to aim. Tap an empty spot to move the cue ball.",
+                if (game.canMoveCue) "Drag on the table to aim. Tap an empty spot to move the cue ball."
+                else "Drag on the table to aim.",
                 color = Color.LightGray,
             )
         }
     }
 }
 
+@Composable
+private fun MatchBar(match: MatchState) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        for (player in 1..2) {
+            val active = match.winner == null && match.player == player
+            Text(
+                "${if (active) "▶ " else ""}Player $player: ${match.groupOf(player)?.label ?: "open"}",
+                color = if (active) Accent else Color.LightGray,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpinControl(game: PracticeGame) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(
+            Modifier
+                .size(88.dp)
+                .testTag("spin")
+                .pointerInput(game) {
+                    detectTapGestures { p -> game.changeSpin(p.x * 2.0 / size.width - 1, 1 - p.y * 2.0 / size.height) }
+                }
+                .pointerInput(game) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        val p = change.position
+                        game.changeSpin(p.x * 2.0 / size.width - 1, 1 - p.y * 2.0 / size.height)
+                    }
+                },
+        ) {
+            val r = size.minDimension / 2
+            drawCircle(Color.White, r)
+            drawLine(Color.LightGray, Offset(center.x - r, center.y), Offset(center.x + r, center.y))
+            drawLine(Color.LightGray, Offset(center.x, center.y - r), Offset(center.x, center.y + r))
+            val dot = r * 0.14f
+            drawCircle(
+                Color(0xFFD9433E),
+                dot,
+                Offset(
+                    center.x + game.spin.side.toFloat() * (r - dot),
+                    center.y - game.spin.top.toFloat() * (r - dot),
+                ),
+            )
+        }
+        Column {
+            Text("Spin: ${spinText(game.spin)}", color = Color.White)
+            OutlinedButton(onClick = { game.changeSpin(0.0, 0.0) }, enabled = !game.moving) { Text("No spin") }
+        }
+    }
+}
+
+private fun spinText(spin: Spin): String {
+    val parts = mutableListOf<String>()
+    if (abs(spin.top) >= 0.05) parts += "${if (spin.top > 0) "follow" else "draw"} ${(abs(spin.top) * 100).roundToInt()}%"
+    if (abs(spin.side) >= 0.05) parts += "${if (spin.side > 0) "right" else "left"} ${(abs(spin.side) * 100).roundToInt()}%"
+    return parts.joinToString(", ").ifEmpty { "none" }
+}
+
 private fun statusText(game: PracticeGame): String {
     if (game.moving) return "Balls are rolling..."
+    if (game.match?.winner != null) return game.message
     val p = game.prediction
     val preview = when {
         !game.showPaths -> ""
