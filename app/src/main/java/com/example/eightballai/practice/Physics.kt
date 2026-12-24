@@ -261,6 +261,12 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double, spi
         vx[j] += impulse * nx
         vy[j] += impulse * ny
 
+        // Use up the time taken back above, now with the new speeds.
+        x[i] += vx[i] * back
+        y[i] += vy[i] * back
+        x[j] += vx[j] * back
+        y[j] += vy[j] * back
+
         if (firstHit == null) {
             if (ids[i] == CUE_ID) firstHit = ids[j] else if (ids[j] == CUE_ID) firstHit = ids[i]
         }
