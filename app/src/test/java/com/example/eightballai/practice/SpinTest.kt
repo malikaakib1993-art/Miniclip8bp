@@ -26,8 +26,8 @@ class SpinTest {
     fun rightSpinReboundsToTheShootersRight() {
         val cue = listOf(PoolBall(CUE_ID, 1.5, 0.5))
         // Facing right with y pointing down, the shooter's right is +y. Facing up it is +x.
-        assertTrue(run(cue, 0.0, 0.4, Spin(side = 1.0)).position(CUE_ID)!!.y > 0.55)
-        assertTrue(run(cue, 0.0, 0.4, Spin(side = -1.0)).position(CUE_ID)!!.y < 0.45)
+        assertTrue(run(cue, 0.0, 0.2, Spin(side = 1.0)).position(CUE_ID)!!.y > 0.55)
+        assertTrue(run(cue, 0.0, 0.2, Spin(side = -1.0)).position(CUE_ID)!!.y < 0.45)
         assertTrue(run(cue, 270.0, 0.25, Spin(side = 1.0)).position(CUE_ID)!!.x > 1.55)
     }
 
