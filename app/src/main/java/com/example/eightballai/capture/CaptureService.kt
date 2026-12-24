@@ -5,6 +5,7 @@ package com.example.eightballai.capture
 import android.graphics.Bitmap
 import java.nio.ByteBuffer
 import com.example.eightballai.vision.BoardDetector
+import com.example.eightballai.vision.WhiteAimLineDetector
 import com.example.eightballai.vision.LiveBoardState
 import android.app.*
 import android.content.Context
@@ -264,11 +265,16 @@ class CaptureService : Service() {
                 )
 
                 val detectedBalls = BoardDetector.detect(bitmap)
+                val detectedAimLine = WhiteAimLineDetector.detect(
+                    bitmap,
+                    detectedBalls
+                )
 
                 LiveBoardState.update(
                     detectedBalls,
                     width,
-                    height
+                    height,
+                    detectedAimLine
                 )
 
                 processedCount++

@@ -10,8 +10,6 @@ import android.os.IBinder
 import android.view.View
 import android.view.WindowManager
 import com.example.eightballai.vision.LiveBoardState
-import com.example.eightballai.aiming.Ball
-import kotlin.math.hypot
 
 class AimOverlayService : Service() {
 
@@ -50,9 +48,7 @@ class AimOverlayService : Service() {
     ): Int = START_STICKY
 
     override fun onDestroy() {
-        guide?.let {
-            wm.removeView(it)
-        }
+        guide?.let { wm.removeView(it) }
         guide = null
         super.onDestroy()
     }
@@ -67,19 +63,18 @@ class AimOverlayService : Service() {
             super.onDraw(canvas)
 
             val balls = LiveBoardState.getBalls()
+            val aimLine = LiveBoardState.getAimLine()
 
-            paint.color = Color.YELLOW
-            paint.textSize = 30f
             paint.style = Paint.Style.FILL
+            paint.textSize = 27f
+            paint.color = Color.YELLOW
 
-            if (!LiveBoardState.isLive || balls.isEmpty()) {
+            if (!LiveBoardState.isLive) {
                 canvas.drawText(
-                    "8 Ball Pool AI: Waiting for live detection",
-                    25f,
-                    55f,
-                    paint
+                    "Waiting for screen detection...",
+                    25f, 55f, paint
                 )
-                postInvalidateDelayed(150)
+                postInvalidateDelayed(200)
                 return
             }
 
@@ -89,50 +84,53 @@ class AimOverlayService : Service() {
                 val x = ball.x * width
                 val y = ball.y * height
 
+                paint.style = Paint.Style.FILL
                 paint.color =
                     if (ball.kind == "cue") Color.WHITE
                     else Color.YELLOW
 
-                paint.style = Paint.Style.FILL
                 canvas.drawCircle(x, y, radius, paint)
 
-                paint.color = Color.BLACK
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 2f
+                paint.color = Color.BLACK
                 canvas.drawCircle(x, y, radius, paint)
             }
 
-            val cue = balls.firstOrNull { it.kind == "cue" }
-            val target = balls
-                .filter { it.kind == "object" }
-                .minByOrNull {
-                    if (cue == null) Float.MAX_VALUE
-                    else hypot(it.x - cue.x, it.y - cue.y)
-                }
-
-            if (cue != null && target != null) {
+            if (aimLine != null) {
                 paint.color = Color.CYAN
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 4f
+                paint.strokeCap = Paint.Cap.ROUND
 
                 canvas.drawLine(
-                    cue.x * width,
-                    cue.y * height,
-                    target.x * width,
-                    target.y * height,
+                    aimLine.startX * width,
+                    aimLine.startY * height,
+                    aimLine.endX * width,
+                    aimLine.endY * height,
                     paint
+                )
+
+                paint.style = Paint.Style.FILL
+                paint.color = Color.GREEN
+                canvas.drawText(
+                    "White guideline detected",
+                    25f, 55f, paint
+                )
+            } else {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.YELLOW
+                canvas.drawText(
+                    "Aim line not detected",
+                    25f, 55f, paint
                 )
             }
 
-            paint.color = Color.GREEN
-            paint.style = Paint.Style.FILL
-            paint.textSize = 27f
-
+            paint.color = Color.WHITE
+            paint.textSize = 24f
             canvas.drawText(
-                "LIVE • Detected balls: ${balls.size}",
-                25f,
-                55f,
-                paint
+                "Detected balls: ${balls.size}",
+                25f, 90f, paint
             )
 
             postInvalidateDelayed(150)
