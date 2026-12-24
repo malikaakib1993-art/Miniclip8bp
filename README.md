@@ -11,7 +11,7 @@ Android app (Kotlin) for practising pool offline, with an experimental screen ov
 - 2 Players: solids and stripes, turns, fouls with ball in hand, and win or loss on the 8-ball. Pockets are not called.
 
 ## Overlay (experimental)
-Outlines the table and balls it finds on screen. It asks for Android's screen capture permission, and it does not predict shots.
+Outlines the table and balls it finds on screen. A floating 8-ball icon hides or shows the outlines, opens the practice shots, or stops everything. It asks for Android's screen capture permission, and it does not predict shots.
 It does not read or change any other app's memory. Using an overlay in an online game can break that game's rules and get an account banned.
 
 ## Build

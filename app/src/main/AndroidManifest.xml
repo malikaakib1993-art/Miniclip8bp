@@ -22,7 +22,9 @@
 
         <activity
             android:name=".PracticeActivity"
+            android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
+            android:taskAffinity="com.example.eightballai.practice"
             android:exported="false" />
 
         <service
