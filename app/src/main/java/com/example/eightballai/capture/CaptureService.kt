@@ -21,13 +21,18 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
+import com.example.eightballai.vision.BallTracker
 import com.example.eightballai.vision.BoardDetector
 import com.example.eightballai.vision.LiveBoardState
+import com.example.eightballai.vision.TableDetector
 import com.example.eightballai.vision.WhiteAimLineDetector
 import org.opencv.android.OpenCVLoader
+import org.opencv.android.Utils
+import org.opencv.core.Mat
 import java.nio.ByteBuffer
 
 class CaptureService : Service() {
@@ -51,6 +56,16 @@ class CaptureService : Service() {
 
     private var workerThread: HandlerThread? = null
     private var workerHandler: Handler? = null
+
+    private val tracker = BallTracker()
+
+    // Reusable frame buffers to minimize GC pressure at 2400x1080.
+    private var rowBuffer: ByteArray? = null
+    private var rgbaBytes: ByteArray? = null
+    private var rgbaBuffer: ByteBuffer? = null
+    private var reusableBitmap: Bitmap? = null
+    private var bufferWidth = 0
+    private var bufferHeight = 0
 
     @Volatile
     private var isCapturing = false
@@ -169,6 +184,33 @@ class CaptureService : Service() {
         }
     }
 
+    private fun ensureBuffers(width: Int, height: Int) {
+        if (bufferWidth == width && bufferHeight == height && reusableBitmap != null && !reusableBitmap!!.isRecycled) {
+            return
+        }
+        releaseBuffers()
+        val rowBytes = width * 4
+        val bytes = ByteArray(rowBytes * height)
+        rowBuffer = ByteArray(rowBytes)
+        rgbaBytes = bytes
+        rgbaBuffer = ByteBuffer.wrap(bytes)
+        reusableBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bufferWidth = width
+        bufferHeight = height
+    }
+
+    private fun releaseBuffers() {
+        reusableBitmap?.let {
+            if (!it.isRecycled) it.recycle()
+        }
+        reusableBitmap = null
+        rowBuffer = null
+        rgbaBytes = null
+        rgbaBuffer = null
+        bufferWidth = 0
+        bufferHeight = 0
+    }
+
     private fun attachImageListener(reader: ImageReader) {
         reader.setOnImageAvailableListener({ r ->
             var image: Image? = null
@@ -191,8 +233,8 @@ class CaptureService : Service() {
 
                     frameCount++
 
-                    // Process every third frame to reduce phone load.
-                    if (frameCount % 3L == 0L && openCvReady) {
+                    // Process every second frame for responsive tracking while keeping thermals low.
+                    if (frameCount % 2L == 0L && openCvReady) {
                         processFrame(image)
                     }
 
@@ -244,6 +286,9 @@ class CaptureService : Service() {
             captureHeight = height
             captureDensity = density
 
+            releaseBuffers()
+            TableDetector.reset()
+            tracker.reset()
             LiveBoardState.clear()
             oldReader?.close()
 
@@ -328,63 +373,81 @@ class CaptureService : Service() {
 
         if (pixelStride != 4) return
 
+        val startMs = SystemClock.elapsedRealtime()
+        ensureBuffers(width, height)
+
+        val bytes = rgbaBytes ?: return
+        val row = rowBuffer ?: return
+        val byteBuf = rgbaBuffer ?: return
+        val bitmap = reusableBitmap ?: return
+
         val rowBytes = width * 4
-        val rgbaBytes = ByteArray(rowBytes * height)
-        val rowBuffer = ByteArray(rowBytes)
+        val rgbaMat = Mat()
 
         try {
             buffer.rewind()
-            for (y in 0 until height) {
-                val offset = y * rowStride
-                if (offset + rowBytes > buffer.limit()) break
-                buffer.position(offset)
-                buffer.get(rowBuffer, 0, rowBytes)
-
-                System.arraycopy(
-                    rowBuffer, 0,
-                    rgbaBytes, y * rowBytes,
-                    rowBytes
-                )
+            if (rowStride == rowBytes && buffer.remaining() >= bytes.size) {
+                buffer.get(bytes, 0, bytes.size)
+            } else {
+                for (y in 0 until height) {
+                    val offset = y * rowStride
+                    if (offset + rowBytes > buffer.limit()) break
+                    buffer.position(offset)
+                    buffer.get(row, 0, rowBytes)
+                    System.arraycopy(row, 0, bytes, y * rowBytes, rowBytes)
+                }
             }
 
-            val bitmap = Bitmap.createBitmap(
-                width,
-                height,
-                Bitmap.Config.ARGB_8888
+            byteBuf.rewind()
+            bitmap.copyPixelsFromBuffer(byteBuf)
+
+            // Convert once and share the RGBA Mat between TableDetector and BoardDetector.
+            Utils.bitmapToMat(bitmap, rgbaMat)
+
+            val table = TableDetector.detectFromRgba(rgbaMat, width, height)
+            if (table == null) {
+                tracker.reset()
+                LiveBoardState.update(
+                    table = null,
+                    balls = emptyList(),
+                    width = width,
+                    height = height,
+                    aimLine = null,
+                    processingMs = SystemClock.elapsedRealtime() - startMs
+                )
+                return
+            }
+
+            val rawBalls = BoardDetector.detectFromRgba(bitmap, rgbaMat, width, height, table)
+            val trackedBalls = tracker.update(rawBalls)
+            val detectedAimLine = WhiteAimLineDetector.detect(
+                bitmap,
+                trackedBalls.map { it.toLegacyBall() }
             )
 
-            try {
-                bitmap.copyPixelsFromBuffer(
-                    ByteBuffer.wrap(rgbaBytes)
+            val elapsedMs = SystemClock.elapsedRealtime() - startMs
+            LiveBoardState.update(
+                table = table,
+                balls = trackedBalls,
+                width = width,
+                height = height,
+                aimLine = detectedAimLine,
+                processingMs = elapsedMs
+            )
+
+            processedCount++
+
+            if (processedCount % 30L == 0L) {
+                Log.i(
+                    TAG,
+                    "Processed=$processedCount, tableConf=${"%.2f".format(table.confidence)}, " +
+                        "balls=${trackedBalls.size}, ms=$elapsedMs"
                 )
-
-                val detectedBalls = BoardDetector.detect(bitmap)
-                val detectedAimLine = WhiteAimLineDetector.detect(
-                    bitmap,
-                    detectedBalls
-                )
-
-                LiveBoardState.update(
-                    detectedBalls,
-                    width,
-                    height,
-                    detectedAimLine
-                )
-
-                processedCount++
-
-                if (processedCount % 30L == 0L) {
-                    Log.i(
-                        TAG,
-                        "Processed=$processedCount, " +
-                            "Detected balls=${detectedBalls.size}"
-                    )
-                }
-            } finally {
-                bitmap.recycle()
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Bitmap detection failed", e)
+            Log.e(TAG, "Frame analysis failed", e)
+        } finally {
+            rgbaMat.release()
         }
     }
 
@@ -428,6 +491,8 @@ class CaptureService : Service() {
         captureWidth = 0
         captureHeight = 0
         captureDensity = 0
+        TableDetector.reset()
+        tracker.reset()
         LiveBoardState.clear()
 
         try {
@@ -453,6 +518,7 @@ class CaptureService : Service() {
         }
         projection = null
 
+        releaseBuffers()
         Log.i(TAG, "Screen capture released")
     }
 
