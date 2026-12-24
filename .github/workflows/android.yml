@@ -37,6 +37,12 @@ jobs:
             echo "::warning::KEYSTORE_BASE64 secret is not set. This APK will not install over an older one."
           fi
 
+      - name: Cache test libraries
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: robolectric-4.14.1-sdk34
+
       - name: Run Unit Tests and Build Debug APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
