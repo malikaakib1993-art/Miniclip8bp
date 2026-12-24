@@ -3,7 +3,8 @@ package com.example.eightballai.vision
 import android.graphics.Bitmap
 import android.graphics.Color
 import com.example.eightballai.aiming.Ball
-import kotlin.math.*
+import kotlin.math.cos
+import kotlin.math.sin
 
 object WhiteAimLineDetector {
 
@@ -14,6 +15,14 @@ object WhiteAimLineDetector {
         val endY: Float
     )
 
+    private data class RayResult(
+        val angleDeg: Double,
+        val endDistance: Float,
+        val whiteCount: Int,
+        val longestRun: Int,
+        val score: Float
+    )
+
     fun detect(bitmap: Bitmap, balls: List<Ball>): AimLine? {
         if (bitmap.isRecycled) return null
 
@@ -21,88 +30,158 @@ object WhiteAimLineDetector {
 
         val w = bitmap.width
         val h = bitmap.height
+        if (w < h) return null
 
         val cx = cue.x * w
         val cy = cue.y * h
 
-        val ballRadius = (w * 0.009f).coerceIn(12f, 28f)
-        val startDistance = ballRadius * 1.8f
-        val maxDistance = w * 0.36f
-        val sampleStep = 3f
+        val ballRadius = (w * 0.0085f).coerceIn(10f, 28f)
+        val startDistance = ballRadius * 1.6f
+        val maxDistance = w * 0.42f
+        val sampleStep = 2.5f
 
-        var bestLine: AimLine? = null
-        var bestScore = 0f
+        val objectBalls = balls.filter { it.kind != "cue" }
 
-        // Scan all directions in 2-degree increments.
-        for (angle in 0 until 360 step 2) {
-            val radians = Math.toRadians(angle.toDouble())
-            val ux = cos(radians).toFloat()
-            val uy = sin(radians).toFloat()
+        var best: RayResult? = null
 
-            var whiteCount = 0
-            var currentRun = 0
-            var longestRun = 0
-            var lastWhiteDistance = 0f
-
-            var distance = startDistance
-
-            while (distance <= maxDistance) {
-                val px = (cx + ux * distance).toInt()
-                val py = (cy + uy * distance).toInt()
-
-                if (px !in 0 until w || py !in 0 until h) break
-
-                // Ignore pixels inside detected balls.
-                val insideBall = balls.any { ball ->
-                    val bx = ball.x * w
-                    val by = ball.y * h
-                    val dx = px - bx
-                    val dy = py - by
-                    dx * dx + dy * dy < ballRadius * ballRadius * 1.7f
-                }
-
-                if (!insideBall) {
-                    val color = bitmap.getPixel(px, py)
-
-                    val r = Color.red(color)
-                    val g = Color.green(color)
-                    val b = Color.blue(color)
-
-                    val brightness = (r + g + b) / 3
-                    val spread = maxOf(r, g, b) - minOf(r, g, b)
-
-                    if (brightness > 185 && spread < 45) {
-                        whiteCount++
-                        currentRun++
-                        longestRun = maxOf(longestRun, currentRun)
-                        lastWhiteDistance = distance
-                    } else {
-                        currentRun = 0
-                    }
-                }
-
-                distance += sampleStep
+        // Coarse sweep every 2 degrees.
+        var angle = 0.0
+        while (angle < 360.0) {
+            val res = traceRay(
+                bitmap, w, h, cx, cy, angle,
+                startDistance, maxDistance, sampleStep,
+                objectBalls, ballRadius
+            )
+            if (res != null && (best == null || res.score > best.score)) {
+                best = res
             }
-
-            // Require a sufficiently long, consistent white segment.
-            val score = whiteCount + longestRun * 1.5f
-
-            if (
-                whiteCount >= 8 &&
-                longestRun >= 4 &&
-                score > bestScore
-            ) {
-                bestScore = score
-
-                bestLine = AimLine(
-                    cx / w,
-                    cy / h,
-                    (cx + ux * lastWhiteDistance) / w,
-                    (cy + uy * lastWhiteDistance) / h
-                )
-            }
+            angle += 2.0
         }
 
-        return bestLine
+        val coarseBest = best ?: return null
+
+        // Fine sweep around the best coarse angle in 0.5-degree steps.
+        var fineAngle = coarseBest.angleDeg - 2.0
+        while (fineAngle <= coarseBest.angleDeg + 2.0) {
+            val res = traceRay(
+                bitmap, w, h, cx, cy, fineAngle,
+                startDistance, maxDistance, sampleStep,
+                objectBalls, ballRadius
+            )
+            if (res != null && res.score > best!!.score) {
+                best = res
+            }
+            fineAngle += 0.5
+        }
+
+        val winner = best ?: return null
+        val rad = Math.toRadians(winner.angleDeg)
+        val endX = (cx + cos(rad) * winner.endDistance).toFloat().coerceIn(0f, (w - 1).toFloat())
+        val endY = (cy + sin(rad) * winner.endDistance).toFloat().coerceIn(0f, (h - 1).toFloat())
+
+        return AimLine(
+            cx / w,
+            cy / h,
+            endX / w,
+            endY / h
+        )
+    }
+
+    private fun traceRay(
+        bitmap: Bitmap,
+        w: Int,
+        h: Int,
+        cx: Float,
+        cy: Float,
+        angleDeg: Double,
+        startDistance: Float,
+        maxDistance: Float,
+        sampleStep: Float,
+        objectBalls: List<Ball>,
+        ballRadius: Float
+    ): RayResult? {
+        val rad = Math.toRadians(angleDeg)
+        val ux = cos(rad).toFloat()
+        val uy = sin(rad).toFloat()
+        // Perpendicular unit vector for thin anti-aliased lines.
+        val pxNorm = -uy
+        val pyNorm = ux
+
+        val ballSkipSq = ballRadius * ballRadius * 1.6f
+        val maxLeadInMisses = 10
+        val maxGapMisses = 4
+
+        var started = false
+        var whiteCount = 0
+        var currentRun = 0
+        var longestRun = 0
+        var gapCount = 0
+        var leadInMisses = 0
+        var lastWhiteDistance = 0f
+
+        var distance = startDistance
+        while (distance <= maxDistance) {
+            val sx = cx + ux * distance
+            val sy = cy + uy * distance
+            val ix = sx.toInt()
+            val iy = sy.toInt()
+
+            if (ix !in 1 until (w - 1) || iy !in 1 until (h - 1)) break
+
+            // Skip pixels inside detected object balls without breaking the segment.
+            val insideBall = objectBalls.any { ball ->
+                val dx = sx - ball.x * w
+                val dy = sy - ball.y * h
+                dx * dx + dy * dy < ballSkipSq
+            }
+
+            if (!insideBall) {
+                val isWhite = isWhiteAt(bitmap, ix, iy) ||
+                    isWhiteAt(bitmap, (sx + pxNorm).toInt().coerceIn(0, w - 1), (sy + pyNorm).toInt().coerceIn(0, h - 1)) ||
+                    isWhiteAt(bitmap, (sx - pxNorm).toInt().coerceIn(0, w - 1), (sy - pyNorm).toInt().coerceIn(0, h - 1))
+
+                if (isWhite) {
+                    started = true
+                    gapCount = 0
+                    whiteCount++
+                    currentRun++
+                    if (currentRun > longestRun) longestRun = currentRun
+                    lastWhiteDistance = distance
+                } else {
+                    currentRun = 0
+                    if (started) {
+                        gapCount++
+                        if (gapCount > maxGapMisses) break
+                    } else {
+                        leadInMisses++
+                        if (leadInMisses > maxLeadInMisses) break
+                    }
+                }
+            }
+
+            distance += sampleStep
+        }
+
+        if (!started || whiteCount < 6 || longestRun < 4) return null
+        if (lastWhiteDistance < startDistance + ballRadius * 1.5f) return null
+
+        val score = whiteCount + longestRun * 1.5f + lastWhiteDistance * 0.04f
+        return RayResult(
+            angleDeg = angleDeg,
+            endDistance = lastWhiteDistance,
+            whiteCount = whiteCount,
+            longestRun = longestRun,
+            score = score
+        )
+    }
+
+    private fun isWhiteAt(bitmap: Bitmap, x: Int, y: Int): Boolean {
+        val color = bitmap.getPixel(x, y)
+        val r = Color.red(color)
+        val g = Color.green(color)
+        val b = Color.blue(color)
+        val brightness = (r + g + b) / 3
+        val spread = maxOf(r, g, b) - minOf(r, g, b)
+        return brightness > 175 && spread < 55
     }
 }

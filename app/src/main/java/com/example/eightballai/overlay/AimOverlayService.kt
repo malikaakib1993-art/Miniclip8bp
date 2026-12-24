@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.IBinder
 import android.view.View
 import android.view.WindowManager
@@ -23,7 +24,7 @@ class AimOverlayService : Service() {
         guide = GuideView(this)
 
         val type =
-            if (android.os.Build.VERSION.SDK_INT >= 26)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
                 WindowManager.LayoutParams.TYPE_PHONE
@@ -34,9 +35,19 @@ class AimOverlayService : Service() {
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            params.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            params.fitInsetsTypes = 0
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            params.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
 
         wm.addView(guide, params)
     }
@@ -58,31 +69,54 @@ class AimOverlayService : Service() {
     class GuideView(context: android.content.Context) : View(context) {
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val screenLoc = IntArray(2)
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
 
+            getLocationOnScreen(screenLoc)
+
             val balls = LiveBoardState.getBalls()
             val aimLine = LiveBoardState.getAimLine()
+            val frameW = LiveBoardState.frameWidth
+            val frameH = LiveBoardState.frameHeight
 
             paint.style = Paint.Style.FILL
             paint.textSize = 27f
             paint.color = Color.YELLOW
 
-            if (!LiveBoardState.isLive) {
+            val statusX = (220f - screenLoc[0]).coerceAtLeast(25f)
+            val statusY = (50f - screenLoc[1]).coerceAtLeast(36f)
+
+            if (!LiveBoardState.isLive || frameW <= 0 || frameH <= 0) {
                 canvas.drawText(
                     "Waiting for screen detection...",
-                    25f, 55f, paint
+                    statusX, statusY, paint
                 )
                 postInvalidateDelayed(200)
                 return
             }
 
-            val radius = (width / 75f).coerceIn(9f, 17f)
+            // Avoid drawing stale coordinates while orientation is transitioning.
+            val viewLandscape = width >= height
+            val frameLandscape = frameW >= frameH
+            if (viewLandscape != frameLandscape) {
+                canvas.drawText(
+                    "Rotate to landscape to align overlay",
+                    statusX, statusY, paint
+                )
+                postInvalidateDelayed(120)
+                return
+            }
+
+            fun mapX(nx: Float): Float = nx * frameW - screenLoc[0]
+            fun mapY(ny: Float): Float = ny * frameH - screenLoc[1]
+
+            val radius = (frameW / 120f).coerceIn(10f, 20f)
 
             for (ball in balls) {
-                val x = ball.x * width
-                val y = ball.y * height
+                val x = mapX(ball.x)
+                val y = mapY(ball.y)
 
                 paint.style = Paint.Style.FILL
                 paint.color =
@@ -100,14 +134,14 @@ class AimOverlayService : Service() {
             if (aimLine != null) {
                 paint.color = Color.CYAN
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 4f
+                paint.strokeWidth = 5f
                 paint.strokeCap = Paint.Cap.ROUND
 
                 canvas.drawLine(
-                    aimLine.startX * width,
-                    aimLine.startY * height,
-                    aimLine.endX * width,
-                    aimLine.endY * height,
+                    mapX(aimLine.startX),
+                    mapY(aimLine.startY),
+                    mapX(aimLine.endX),
+                    mapY(aimLine.endY),
                     paint
                 )
 
@@ -115,14 +149,14 @@ class AimOverlayService : Service() {
                 paint.color = Color.GREEN
                 canvas.drawText(
                     "White guideline detected",
-                    25f, 55f, paint
+                    statusX, statusY, paint
                 )
             } else {
                 paint.style = Paint.Style.FILL
                 paint.color = Color.YELLOW
                 canvas.drawText(
                     "Aim line not detected",
-                    25f, 55f, paint
+                    statusX, statusY, paint
                 )
             }
 
@@ -130,10 +164,10 @@ class AimOverlayService : Service() {
             paint.textSize = 24f
             canvas.drawText(
                 "Detected balls: ${balls.size}",
-                25f, 90f, paint
+                statusX, statusY + 34f, paint
             )
 
-            postInvalidateDelayed(150)
+            postInvalidateDelayed(100)
         }
     }
 }
