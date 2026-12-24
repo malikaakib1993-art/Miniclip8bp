@@ -2,7 +2,10 @@
 
 
 package com.example.eightballai.capture
-
+import android.graphics.Bitmap
+import java.nio.ByteBuffer
+import com.example.eightballai.vision.BoardDetector
+import com.example.eightballai.vision.LiveBoardState
 import android.app.*
 import android.content.Context
 import android.content.Intent
@@ -221,9 +224,8 @@ class CaptureService : Service() {
 
         Log.i(TAG, "Capture started: ${width}x${height}")
     }
-
+    }
     private fun processFrame(image: Image) {
-
         val plane = image.planes[0]
         val buffer = plane.buffer
         val pixelStride = plane.pixelStride
@@ -232,79 +234,60 @@ class CaptureService : Service() {
         val width = image.width
         val height = image.height
 
-        if (pixelStride != 4) {
-            Log.w(TAG, "Unsupported pixel stride: $pixelStride")
-            return
-        }
+        if (pixelStride != 4) return
 
         val rowBytes = width * 4
         val rgbaBytes = ByteArray(rowBytes * height)
         val rowBuffer = ByteArray(rowBytes)
 
-        for (y in 0 until height) {
-            buffer.position(y * rowStride)
-            buffer.get(rowBuffer, 0, rowBytes)
-
-            System.arraycopy(
-                rowBuffer,
-                0,
-                rgbaBytes,
-                y * rowBytes,
-                rowBytes
-            )
-        }
-
-        val rgba = Mat(height, width, CvType.CV_8UC4)
-        val gray = Mat()
-        val blurred = Mat()
-        val edges = Mat()
-
         try {
-            rgba.put(0, 0, rgbaBytes)
+            for (y in 0 until height) {
+                buffer.position(y * rowStride)
+                buffer.get(rowBuffer, 0, rowBytes)
 
-            // Convert captured screen to grayscale.
-            Imgproc.cvtColor(
-                rgba,
-                gray,
-                Imgproc.COLOR_RGBA2GRAY
-            )
-
-            // Reduce image noise.
-            Imgproc.GaussianBlur(
-                gray,
-                blurred,
-                org.opencv.core.Size(5.0, 5.0),
-                0.0
-            )
-
-            // Extract visible edges for later table analysis.
-            Imgproc.Canny(
-                blurred,
-                edges,
-                60.0,
-                150.0
-            )
-
-            processedCount++
-
-            if (processedCount % 30L == 0L) {
-                Log.i(
-                    TAG,
-                    "OpenCV processed $processedCount frames: " +
-                        "${width}x${height}"
+                System.arraycopy(
+                    rowBuffer, 0,
+                    rgbaBytes, y * rowBytes,
+                    rowBytes
                 )
             }
 
-        } finally {
-            rgba.release()
-            gray.release()
-            blurred.release()
-            edges.release()
+            val bitmap = Bitmap.createBitmap(
+                width,
+                height,
+                Bitmap.Config.ARGB_8888
+            )
+
+            try {
+                bitmap.copyPixelsFromBuffer(
+                    ByteBuffer.wrap(rgbaBytes)
+                )
+
+                val detectedBalls = BoardDetector.detect(bitmap)
+
+                LiveBoardState.update(
+                    detectedBalls,
+                    width,
+                    height
+                )
+
+                processedCount++
+
+                if (processedCount % 30L == 0L) {
+                    Log.i(
+                        TAG,
+                        "Processed=$processedCount, " +
+                            "Detected balls=${detectedBalls.size}"
+                    )
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Bitmap detection failed", e)
         }
     }
-
-    private fun startForegroundNotification() {
-
+    private fun startForegroundNotification()
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("8 Ball Pool AI")
             .setContentText("Live screen image processing is running")
@@ -341,7 +324,7 @@ class CaptureService : Service() {
     private fun releaseCapture() {
 
         isCapturing = false
-
+LiveBoardState.clear()
         try {
             virtualDisplay?.release()
         } catch (e: Exception) {
