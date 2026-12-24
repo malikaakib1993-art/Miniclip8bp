@@ -6,7 +6,8 @@ Android app (Kotlin) for practising pool offline, with an experimental screen ov
 - Pool table with collisions, cushions, friction and pockets.
 - Spin: follow, draw, left and right. Drag the dot on the white ball.
 - Aim and ball path preview that uses the same simulation as the real shot.
-- Practice bot with three levels, and ready-made straight, bank, double bank and combination shots.
+- Practice bot with three levels.
+- Shot finder for straight, bank, double bank, kick, cushion and trick shots: on the current table, or on a ready-made example.
 - 2 Players: solids and stripes, turns, fouls with ball in hand, and win or loss on the 8-ball. Pockets are not called.
 
 ## Overlay (experimental)

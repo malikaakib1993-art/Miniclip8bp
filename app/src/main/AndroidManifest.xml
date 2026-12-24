@@ -22,6 +22,7 @@
 
         <activity
             android:name=".PracticeActivity"
+            android:screenOrientation="sensorLandscape"
             android:exported="false" />
 
         <service

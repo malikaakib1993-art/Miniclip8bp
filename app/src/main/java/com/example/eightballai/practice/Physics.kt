@@ -1,11 +1,11 @@
 package com.example.eightballai.practice
 
-import kotlin.math.asin
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /** Table units: 1.0 is the table's short side, so the playing area is 2.0 x 1.0. y points down. */
@@ -19,9 +19,9 @@ const val EIGHT_ID = 8
 object PoolTable {
     const val WIDTH = 2.0
     const val HEIGHT = 1.0
-    const val BALL_RADIUS = 0.0225
-    const val CORNER_POCKET_RADIUS = 0.065
-    const val SIDE_POCKET_RADIUS = 0.05
+    const val BALL_RADIUS = 0.028
+    const val CORNER_POCKET_RADIUS = 0.08
+    const val SIDE_POCKET_RADIUS = 0.065
 
     val pockets = listOf(
         Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(2.0, 0.0),
@@ -32,6 +32,8 @@ object PoolTable {
     val rackSpot = Pt(1.5, 0.5)
 
     fun pocketRadius(p: Pt) = if (p.x == 1.0) SIDE_POCKET_RADIUS else CORNER_POCKET_RADIUS
+
+    fun nearestPocket(p: Pt): Pt = pockets.minByOrNull { hypot(p.x - it.x, p.y - it.y) }!!
 
     fun inPocket(x: Double, y: Double) = pockets.any { hypot(x - it.x, y - it.y) < pocketRadius(it) }
 
@@ -98,6 +100,10 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double, spi
     var railAfterHit = false
         private set
 
+    /** Cushions the cue ball touched before it hit a ball: 1 or more makes it a kick shot. */
+    var cueRailsBeforeHit = 0
+        private set
+
     init {
         val cue = cueIndex
         if (cue >= 0) {
@@ -160,7 +166,7 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double, spi
 
     private fun countRail(i: Int) {
         rails[i]++
-        if (firstHit != null) railAfterHit = true
+        if (firstHit != null) railAfterHit = true else if (i == cueIndex) cueRailsBeforeHit++
         if (i == cueIndex) sideSpin *= SIDE_SPIN_KEPT
     }
 
@@ -185,11 +191,13 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double, spi
         if ((x[i] < r && vx[i] < 0) || (x[i] > PoolTable.WIDTH - r && vx[i] > 0)) {
             if (i == cueIndex) vy[i] += vx[i] * sideSpin * SIDE_SPIN_KICK
             vx[i] = -vx[i] * CUSHION
+            vy[i] *= CUSHION
             countRail(i)
         }
         if ((y[i] < r && vy[i] < 0) || (y[i] > PoolTable.HEIGHT - r && vy[i] > 0)) {
             if (i == cueIndex) vx[i] -= vy[i] * sideSpin * SIDE_SPIN_KICK
             vy[i] = -vy[i] * CUSHION
+            vx[i] *= CUSHION
             countRail(i)
         }
         x[i] = x[i].coerceIn(r, PoolTable.WIDTH - r)
@@ -212,16 +220,35 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double, spi
         val dist = hypot(dx, dy)
         val touching = PoolTable.BALL_RADIUS * 2
         if (dist >= touching || dist < 1e-9) return
-        val nx = dx / dist
-        val ny = dy / dist
 
-        val push = (touching - dist) / 2
+        // A fast ball is already inside the other one when the step ends. Go back to the moment
+        // they touched, because that decides which way the hit ball leaves.
+        val rvx = vx[j] - vx[i]
+        val rvy = vy[j] - vy[i]
+        val a = rvx * rvx + rvy * rvy
+        val b = dx * rvx + dy * rvy
+        var back = 0.0
+        if (a > 1e-12 && b < 0) {
+            val root = b * b - a * (dist * dist - touching * touching)
+            back = ((b + sqrt(root)) / a).coerceIn(0.0, STEP)
+        }
+        x[i] -= vx[i] * back
+        y[i] -= vy[i] * back
+        x[j] -= vx[j] * back
+        y[j] -= vy[j] * back
+
+        val tx = x[j] - x[i]
+        val ty = y[j] - y[i]
+        val apart = hypot(tx, ty)
+        val nx = tx / apart
+        val ny = ty / apart
+        val push = ((touching - apart) / 2).coerceAtLeast(0.0)
         x[i] -= nx * push
         y[i] -= ny * push
         x[j] += nx * push
         y[j] += ny * push
 
-        val closing = (vx[i] - vx[j]) * nx + (vy[i] - vy[j]) * ny
+        val closing = -(rvx * nx + rvy * ny)
         if (closing <= 0) return
         if (firstHit == null && (i == cueIndex || j == cueIndex)) {
             // Follow or draw acts along the line the cue ball was travelling on.
@@ -241,7 +268,7 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double, spi
 
     companion object {
         const val STEP = 1.0 / 240
-        private const val MAX_STEPS = 240 * 20
+        const val MAX_STEPS = 240 * 20
         private const val MAX_SPEED = 5.0
         private const val FRICTION = 0.5
         private const val CUSHION = 0.8
@@ -253,35 +280,87 @@ class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double, spi
     }
 }
 
-/** [hitPath] only ever follows [hitBall], the first ball the cue ball touches. */
+/**
+ * The lines to draw for a shot. [hitPath] follows [hitBall], the first ball the cue ball touches,
+ * and [otherPaths] follows every other ball that drops. A path that ends in a pocket reaches it.
+ * [extension] shows where the hit ball was heading if the shot is too soft to get it to a pocket.
+ */
 data class Prediction(
     val cuePath: List<Pt>,
     val hitBall: Int?,
     val hitPath: List<Pt>,
     val potted: List<Int>,
+    val otherPaths: Map<Int, List<Pt>> = emptyMap(),
+    val extension: List<Pt> = emptyList(),
 )
 
 fun predict(balls: List<PoolBall>, angle: Double, power: Double, spin: Spin = Spin.NONE): Prediction {
     val sim = Simulation(balls, angle, power, spin)
-    val cuePath = mutableListOf<Pt>()
-    val hitPath = mutableListOf<Pt>()
-    sim.position(CUE_ID)?.let { cuePath += it }
+    val paths = balls.associate { it.id to mutableListOf(Pt(it.x, it.y)) }
+    val rails = balls.associate { it.id to 0 }.toMutableMap()
+    val done = mutableSetOf<Int>()
     var steps = 0
-    while (sim.isMoving && steps < 480) {
+    while (sim.isMoving && steps < Simulation.MAX_STEPS) {
         val hitBefore = sim.firstHit
         sim.step()
         steps++
-        val hit = sim.firstHit
-        if (hit != null && hitBefore == null) {
-            balls.first { it.id == hit }.let { hitPath += Pt(it.x, it.y) }
-        }
-        if (steps % 4 == 0 || (hit != null && hitBefore == null)) {
-            if (CUE_ID !in sim.potted) sim.position(CUE_ID)?.let { cuePath += it }
-            if (hit != null && hit !in sim.potted) sim.position(hit)?.let { hitPath += it }
+        val justHit = hitBefore == null && sim.firstHit != null
+        for ((id, path) in paths) {
+            if (id in done) continue
+            val at = sim.position(id)!!
+            val inPocket = id in sim.potted
+            val bounced = sim.railHits(id) != rails[id]
+            if ((inPocket || bounced || justHit || steps % 4 == 0) && at != path.last()) path += at
+            rails[id] = sim.railHits(id)
+            if (inPocket) {
+                path += PoolTable.nearestPocket(at)
+                done += id
+            }
         }
     }
-    sim.runToEnd()
-    return Prediction(cuePath, sim.firstHit, hitPath, sim.potted.toList())
+    for ((id, path) in paths) if (id !in done) sim.position(id)?.let { if (it != path.last()) path += it }
+
+    val hit = sim.firstHit
+    val hitPath = hit?.let { paths.getValue(it).toList() } ?: emptyList()
+    return Prediction(
+        cuePath = paths[CUE_ID]?.toList() ?: emptyList(),
+        hitBall = hit,
+        hitPath = hitPath,
+        potted = sim.potted.toList(),
+        otherPaths = paths.filterKeys { it != CUE_ID && it != hit && it in sim.potted },
+        extension = if (hit == null || hit in sim.potted) emptyList() else extendToPocket(hitPath),
+    )
+}
+
+/** Carries a path on in its last direction, over at most two cushions, if that ends in a pocket. */
+fun extendToPocket(path: List<Pt>): List<Pt> {
+    if (path.size < 2) return emptyList()
+    val from = path.last()
+    val before = path.last { hypot(it.x - from.x, it.y - from.y) > 1e-6 || it === path.first() }
+    val length = hypot(from.x - before.x, from.y - before.y)
+    if (length < 1e-6) return emptyList()
+    val step = 0.005
+    var dx = (from.x - before.x) / length * step
+    var dy = (from.y - before.y) / length * step
+    var x = from.x
+    var y = from.y
+    var bounces = 0
+    val r = PoolTable.BALL_RADIUS
+    val out = mutableListOf(from)
+    repeat(1600) {
+        x += dx
+        y += dy
+        if (PoolTable.inPocket(x, y)) return out + PoolTable.nearestPocket(Pt(x, y))
+        val hitX = (x < r && dx < 0) || (x > PoolTable.WIDTH - r && dx > 0)
+        val hitY = (y < r && dy < 0) || (y > PoolTable.HEIGHT - r && dy > 0)
+        if (hitX) dx = -dx
+        if (hitY) dy = -dy
+        if (hitX || hitY) {
+            if (++bounces > 2) return emptyList()
+            out += Pt(x, y)
+        }
+    }
+    return emptyList()
 }
 
 data class PlannedShot(val angle: Double, val power: Double, val target: Int?)
@@ -345,61 +424,6 @@ object PracticeBot {
             val t = (((it.x - from.x) * dx + (it.y - from.y) * dy) / len2).coerceIn(0.0, 1.0)
             hypot(it.x - from.x - t * dx, it.y - from.y - t * dy) < PoolTable.BALL_RADIUS * 2
         }
-    }
-}
-
-enum class ShotPreset(
-    val label: String,
-    val balls: List<PoolBall>,
-    val power: Double,
-    private val succeeds: (Simulation) -> Boolean,
-) {
-    STRAIGHT(
-        "Straight shot",
-        listOf(PoolBall(CUE_ID, 1.1, 0.1), PoolBall(1, 1.5, 0.5)),
-        0.4,
-        { 1 in it.potted && it.railHits(1) == 0 },
-    ),
-    BANK(
-        "Bank shot",
-        listOf(PoolBall(CUE_ID, 1.4, 0.8), PoolBall(1, 1.3, 0.35)),
-        0.5,
-        { 1 in it.potted && it.railHits(1) == 1 },
-    ),
-    DOUBLE_BANK(
-        "Double bank",
-        listOf(PoolBall(CUE_ID, 0.7, 0.6), PoolBall(1, 1.2, 0.5)),
-        0.8,
-        { 1 in it.potted && it.railHits(1) == 2 },
-    ),
-    COMBINATION(
-        "Combination",
-        listOf(PoolBall(CUE_ID, 1.15, 0.15), PoolBall(1, 1.5, 0.5), PoolBall(2, 1.7, 0.7)),
-        0.5,
-        { it.firstHit == 1 && 2 in it.potted },
-    );
-
-    /** Aim angle that makes this shot without a scratch: the middle of the widest range that works. */
-    fun solve(): Double? {
-        val cue = balls.first { it.id == CUE_ID }
-        val target = balls.first { it.id == 1 }
-        val centre = degrees(target.x - cue.x, target.y - cue.y)
-        val reach = Math.toDegrees(asin(PoolTable.BALL_RADIUS * 2 / hypot(target.x - cue.x, target.y - cue.y)))
-        val stepSize = 0.05
-        val count = (reach * 2 / stepSize).toInt()
-        var bestStart = 0
-        var bestLength = 0
-        var length = 0
-        for (i in 0..count) {
-            val sim = Simulation(balls, centre - reach + i * stepSize, power).apply { runToEnd() }
-            length = if (succeeds(sim) && CUE_ID !in sim.potted) length + 1 else 0
-            if (length > bestLength) {
-                bestLength = length
-                bestStart = i - length + 1
-            }
-        }
-        if (bestLength == 0) return null
-        return normalise(centre - reach + (bestStart + (bestLength - 1) / 2) * stepSize)
     }
 }
 

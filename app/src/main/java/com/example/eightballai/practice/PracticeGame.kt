@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Everything on the practice table. A ViewModel, so turning the phone does not reset the game. */
 class PracticeGame : ViewModel() {
@@ -37,6 +39,8 @@ class PracticeGame : ViewModel() {
         get() = !moving && match?.winner == null
 
     var difficulty by mutableStateOf(Difficulty.MEDIUM)
+    var searching by mutableStateOf(false)
+        private set
     var showPaths by mutableStateOf(true)
 
     private var shot: Simulation? = null
@@ -89,10 +93,33 @@ class PracticeGame : ViewModel() {
         message = if (match != null) "New game. Player 1 breaks." else "New rack. Good luck!"
     }
 
-    fun usePreset(preset: ShotPreset) = whenStill {
-        val solved = preset.solve() ?: return@whenStill
-        applyLayout(preset.balls, solved, preset.power)
-        message = "${preset.label} is set up. Press Shoot."
+    /** Sets up a table made for [type], already aimed. */
+    suspend fun showExample(type: ShotType) = search(type, type.example)
+
+    /** Looks for a [type] shot with the balls where they are now. */
+    suspend fun findShot(type: ShotType) = search(type, null)
+
+    private suspend fun search(type: ShotType, example: List<PoolBall>?) {
+        if (moving || searching || mode == Mode.MATCH) return
+        val table = example ?: balls
+        searching = true
+        message = "Looking for a ${type.label.lowercase()}..."
+        try {
+            val found = withContext(Dispatchers.Default) { ShotFinder.find(table, type) }
+            // The table may have been reset or changed while the search ran.
+            if (moving || mode == Mode.MATCH || (example == null && balls != table)) {
+                message = ""
+                return
+            }
+            if (found == null) {
+                message = "No ${type.label.lowercase()} from here. Move the cue ball, or load an example."
+            } else {
+                applyLayout(table, found.angle, found.power)
+                message = "${type.label} is ready. Press Shoot."
+            }
+        } finally {
+            searching = false
+        }
     }
 
     fun letBotAim() = whenStill {

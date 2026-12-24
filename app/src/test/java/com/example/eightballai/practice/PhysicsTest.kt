@@ -88,15 +88,6 @@ class PhysicsTest {
     }
 
     @Test
-    fun everyPresetWorksFromItsLayout() {
-        for (preset in ShotPreset.entries) {
-            val angle = preset.solve()
-            assertNotNull("${preset.label} has no solution", angle)
-            assertTrue(preset.label, run(preset.balls, angle!!, preset.power).potted.isNotEmpty())
-        }
-    }
-
-    @Test
     fun hardBotPotsAnOpenBall() {
         val balls = listOf(
             PoolBall(CUE_ID, 0.5, 0.5), PoolBall(3, 1.5, 0.3), PoolBall(5, 1.2, 0.8), PoolBall(EIGHT_ID, 0.9, 0.2),
