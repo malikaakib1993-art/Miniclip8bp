@@ -11,13 +11,18 @@ import android.os.Build
 import android.os.IBinder
 import android.view.View
 import android.view.WindowManager
+import com.example.eightballai.PracticeActivity
+import com.example.eightballai.capture.CaptureService
 import com.example.eightballai.vision.BallKind
 import com.example.eightballai.vision.LiveBoardState
 
 class AimOverlayService : Service() {
 
     private lateinit var wm: WindowManager
-    private var guide: GuideView? = null
+    internal var guide: GuideView? = null
+        private set
+    internal var icon: FloatingIcon? = null
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -52,6 +57,29 @@ class AimOverlayService : Service() {
         }
 
         wm.addView(guide, params)
+        icon = FloatingIcon(this, wm, type, ::toggleGuide, ::openPractice, ::stopEverything).also { it.show() }
+    }
+
+    /** Returns whether the guide is visible afterwards. */
+    private fun toggleGuide(): Boolean {
+        val view = guide ?: return false
+        view.visibility = if (view.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        return view.visibility == View.VISIBLE
+    }
+
+    private fun openPractice() {
+        guide?.visibility = View.GONE
+        icon?.showGuideState(false)
+        startActivity(
+            Intent(this, PracticeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(PracticeActivity.EXTRA_SHOT_TYPES, true)
+        )
+    }
+
+    private fun stopEverything() {
+        stopService(Intent(this, CaptureService::class.java))
+        stopSelf()
     }
 
     override fun onStartCommand(
@@ -61,6 +89,8 @@ class AimOverlayService : Service() {
     ): Int = START_NOT_STICKY
 
     override fun onDestroy() {
+        icon?.remove()
+        icon = null
         guide?.let { wm.removeView(it) }
         guide = null
         super.onDestroy()
