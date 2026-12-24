@@ -37,10 +37,10 @@ jobs:
             echo "::warning::KEYSTORE_BASE64 secret is not set. This APK will not install over an older one."
           fi
 
-      - name: Build Debug APK
+      - name: Run Unit Tests and Build Debug APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: gradle assembleDebug
+        run: gradle testDebugUnitTest assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

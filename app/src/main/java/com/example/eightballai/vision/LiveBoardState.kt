@@ -2,52 +2,53 @@ package com.example.eightballai.vision
 
 import com.example.eightballai.aiming.Ball
 
+/**
+ * Thread-safe holder storing the latest atomic computer-vision frame snapshot.
+ */
 object LiveBoardState {
 
     @Volatile
-    private var currentBalls: List<Ball> = emptyList()
+    private var currentSnapshot: BoardSnapshot? = null
 
-    @Volatile
-    private var currentAimLine: WhiteAimLineDetector.AimLine? = null
+    val isLive: Boolean
+        get() = currentSnapshot != null
 
-    @Volatile
-    var isLive: Boolean = false
-        private set
+    val frameWidth: Int
+        get() = currentSnapshot?.frameWidth ?: 0
 
-    @Volatile
-    var frameWidth: Int = 0
-        private set
+    val frameHeight: Int
+        get() = currentSnapshot?.frameHeight ?: 0
 
-    @Volatile
-    var frameHeight: Int = 0
-        private set
+    fun getSnapshot(): BoardSnapshot? = currentSnapshot
+
+    fun getTable(): TableGeometry? = currentSnapshot?.table
+
+    fun getBalls(): List<DetectedBall> = currentSnapshot?.balls ?: emptyList()
+
+    fun getLegacyBalls(): List<Ball> = getBalls().map { it.toLegacyBall() }
+
+    fun getAimLine(): WhiteAimLineDetector.AimLine? = currentSnapshot?.aimLine
 
     fun update(
-        balls: List<Ball>,
+        table: TableGeometry?,
+        balls: List<DetectedBall>,
         width: Int,
         height: Int,
-        aimLine: WhiteAimLineDetector.AimLine? = null
+        aimLine: WhiteAimLineDetector.AimLine? = null,
+        processingMs: Long = 0L
     ) {
-        currentBalls = balls.toList()
-        currentAimLine = aimLine
-        frameWidth = width
-        frameHeight = height
-        isLive = true
-    }
-
-    fun getBalls(): List<Ball> {
-        return currentBalls
-    }
-
-    fun getAimLine(): WhiteAimLineDetector.AimLine? {
-        return currentAimLine
+        currentSnapshot = BoardSnapshot(
+            table = table,
+            balls = balls.toList(),
+            frameWidth = width,
+            frameHeight = height,
+            aimLine = aimLine,
+            processingMs = processingMs,
+            timestampMs = System.currentTimeMillis()
+        )
     }
 
     fun clear() {
-        currentBalls = emptyList()
-        currentAimLine = null
-        frameWidth = 0
-        frameHeight = 0
-        isLive = false
+        currentSnapshot = null
     }
 }
