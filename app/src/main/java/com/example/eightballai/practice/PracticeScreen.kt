@@ -110,6 +110,18 @@ private fun Controls(game: PracticeGame, modifier: Modifier) {
             Button(onClick = game::shoot, enabled = game.canShoot && !game.searching) { Text("Shoot") }
             OutlinedButton(onClick = game::reset, enabled = !game.searching) { Text("Reset table") }
         }
+        PracticeGame.Mode.entries.chunked(2).forEach { pair ->
+            ChipRow(pair, game.mode, { it.label }) { if (!game.searching) game.changeMode(it) }
+        }
+        when (game.mode) {
+            PracticeGame.Mode.BOT -> {
+                Text("Bot difficulty", color = Color.White)
+                ChipRow(Difficulty.entries, game.difficulty, { it.label }) { game.difficulty = it }
+                Button(onClick = game::letBotAim, enabled = !game.moving) { Text("Bot chooses a shot") }
+            }
+            PracticeGame.Mode.PRESETS -> ShotButtons(game)
+            PracticeGame.Mode.AIM, PracticeGame.Mode.MATCH -> Unit
+        }
         Text("Power: ${(game.power * 100).roundToInt()}%", color = Color.White)
         Slider(
             value = game.power.toFloat(),
@@ -126,16 +138,6 @@ private fun Controls(game: PracticeGame, modifier: Modifier) {
             }
         }
         SpinControl(game)
-        ChipRow(PracticeGame.Mode.entries, game.mode, { it.label }) { if (!game.searching) game.changeMode(it) }
-        when (game.mode) {
-            PracticeGame.Mode.BOT -> {
-                Text("Bot difficulty", color = Color.White)
-                ChipRow(Difficulty.entries, game.difficulty, { it.label }) { game.difficulty = it }
-                Button(onClick = game::letBotAim, enabled = !game.moving) { Text("Bot chooses a shot") }
-            }
-            PracticeGame.Mode.PRESETS -> ShotButtons(game)
-            PracticeGame.Mode.AIM, PracticeGame.Mode.MATCH -> Unit
-        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = game.showPaths, onCheckedChange = { game.showPaths = it })
             Text("Show aim and ball paths", color = Color.White)
