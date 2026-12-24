@@ -223,7 +223,7 @@ class CaptureService : Service() {
         processedCount = 0L
 
         Log.i(TAG, "Capture started: ${width}x${height}")
-    }
+
     }
     private fun processFrame(image: Image) {
         val plane = image.planes[0]
@@ -287,7 +287,7 @@ class CaptureService : Service() {
             Log.e(TAG, "Bitmap detection failed", e)
         }
     }
-    private fun startForegroundNotification()
+    private fun startForegroundNotification() {
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("8 Ball Pool AI")
             .setContentText("Live screen image processing is running")
