@@ -72,16 +72,15 @@ object BoardDetector {
             )
 
             // Approximate ball radius at reference resolution.
-            val radiusScale = sx
-            val minRadius = (9.0 * radiusScale).toInt().coerceAtLeast(5)
-            val maxRadius = (14.0 * radiusScale).toInt().coerceAtLeast(minRadius + 1)
+            val minRadius = 18
+            val maxRadius = 26
 
             Imgproc.HoughCircles(
                 blurred,
                 circles,
                 Imgproc.HOUGH_GRADIENT,
                 1.2,
-                28.0 * radiusScale,
+               28.0,
                 100.0,
                 27.0,
                 minRadius,
