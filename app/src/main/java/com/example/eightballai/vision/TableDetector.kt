@@ -76,6 +76,8 @@ object TableDetector {
         if (lastFrameW != fullW || lastFrameH != fullH) {
             cachedTable = null
             missedFrames = 0
+            pendingTable = null
+            pendingTableFrames = 0
             lastFrameW = fullW
             lastFrameH = fullH
         }
