@@ -17,8 +17,6 @@ import com.example.eightballai.overlay.AimOverlayService
 
 class MainActivity : Activity() {
 
-    private var pendingOnlineStart = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -53,13 +51,6 @@ class MainActivity : Activity() {
                 } else {
                     startOverlay()
                 }
-            }
-        })
-
-        root.addView(Button(this).apply {
-            text = "Start Online Match Assistant"
-            setOnClickListener {
-                startOnlineAssistant()
             }
         })
 
@@ -167,34 +158,6 @@ class MainActivity : Activity() {
                 )
             }
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-
-        if (pendingOnlineStart) {
-            pendingOnlineStart = false
-            if (Settings.canDrawOverlays(this)) {
-                startOverlay()
-                ScreenCaptureManager.requestPermission(this)
-            }
-        }
-    }
-
-    private fun startOnlineAssistant() {
-        if (!Settings.canDrawOverlays(this)) {
-            pendingOnlineStart = true
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-            )
-            return
-        }
-
-        startOverlay()
-        ScreenCaptureManager.requestPermission(this)
     }
 
     private fun startOverlay() {

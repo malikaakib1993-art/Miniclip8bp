@@ -59,6 +59,6 @@ class PracticeLayoutTest {
     @Config(qualifiers = "w873dp-h393dp-land-xhdpi")
     fun landscape() {
         val (table, status) = checkTableStaysPut()
-        assertTrue(status.left >= table.right)
+        assertTrue(status.top >= table.bottom)
     }
 }

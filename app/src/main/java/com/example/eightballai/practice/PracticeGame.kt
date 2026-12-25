@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Everything on the practice table. A ViewModel, so turning the phone does not reset the game. */
 class PracticeGame : ViewModel() {
@@ -21,16 +23,45 @@ class PracticeGame : ViewModel() {
     var prediction by mutableStateOf(predict(balls, angle, power))
         private set
 
+    var spin by mutableStateOf(Spin.NONE)
+        private set
     var mode by mutableStateOf(Mode.AIM)
+        private set
+
+    /** The two-player game in progress, or null in the other modes. */
+    var match by mutableStateOf<MatchState?>(null)
+        private set
+
+    val canMoveCue: Boolean
+        get() = !moving && match.let { it == null || (it.ballInHand && it.winner == null) }
+
+    val canShoot: Boolean
+        get() = !moving && match?.winner == null
+
     var difficulty by mutableStateOf(Difficulty.MEDIUM)
+    var searching by mutableStateOf(false)
+        private set
     var showPaths by mutableStateOf(true)
 
     private var shot: Simulation? = null
+    private var ballsBefore: List<PoolBall> = emptyList()
 
-    enum class Mode(val label: String) { AIM("Aim Guide"), BOT("Practice Bot"), PRESETS("Shot Types") }
+    enum class Mode(val label: String) { AIM("Aim Guide"), BOT("Practice Bot"), PRESETS("Shot Types"), MATCH("2 Players") }
 
     fun aim(degrees: Double) = whenStill {
         angle = normalise(degrees)
+        refresh()
+    }
+
+    fun changeMode(value: Mode) = whenStill {
+        if (value == mode) return@whenStill
+        val wasMatch = mode == Mode.MATCH
+        mode = value
+        if (value == Mode.MATCH || wasMatch) reset()
+    }
+
+    fun changeSpin(side: Double, top: Double) = whenStill {
+        spin = Spin(side, top).limited()
         refresh()
     }
 
@@ -45,6 +76,7 @@ class PracticeGame : ViewModel() {
     }
 
     fun moveCue(x: Double, y: Double) = whenStill {
+        if (!canMoveCue) return@whenStill
         val r = PoolTable.BALL_RADIUS
         val cx = x.coerceIn(r, PoolTable.WIDTH - r)
         val cy = y.coerceIn(r, PoolTable.HEIGHT - r)
@@ -57,13 +89,46 @@ class PracticeGame : ViewModel() {
 
     fun reset() {
         applyLayout(PoolTable.rack(), 0.0, power)
-        message = "New rack. Good luck!"
+        match = if (mode == Mode.MATCH) MatchState() else null
+        message = if (match != null) "New game. Player 1 breaks." else "New rack. Good luck!"
     }
 
-    fun usePreset(preset: ShotPreset) = whenStill {
-        val solved = preset.solve() ?: return@whenStill
-        applyLayout(preset.balls, solved, preset.power)
-        message = "${preset.label} is set up. Press Shoot."
+    /** Sets up the saved position, aimed at the 5 near the top middle pocket. Use it again to retry a shot. */
+    fun loadSavedPosition() {
+        if (moving || searching || mode == Mode.MATCH) return
+        val cue = SavedPosition.balls.first { it.id == CUE_ID }
+        val five = SavedPosition.balls.first { it.id == 5 }
+        applyLayout(SavedPosition.balls, degrees(five.x - cue.x, five.y - cue.y), 0.4)
+        message = "Saved position is set up."
+    }
+
+    /** Sets up a table made for [type], already aimed. */
+    suspend fun showExample(type: ShotType) = search(type, type.example)
+
+    /** Looks for a [type] shot with the balls where they are now. */
+    suspend fun findShot(type: ShotType) = search(type, null)
+
+    private suspend fun search(type: ShotType, example: List<PoolBall>?) {
+        if (moving || searching || mode == Mode.MATCH) return
+        val table = example ?: balls
+        searching = true
+        message = "Looking for a ${type.label.lowercase()}..."
+        try {
+            val found = withContext(Dispatchers.Default) { ShotFinder.find(table, type) }
+            // The table may have been reset or changed while the search ran.
+            if (moving || mode == Mode.MATCH || (example == null && balls != table)) {
+                message = ""
+                return
+            }
+            if (found == null) {
+                message = "No ${type.label.lowercase()} from here. Move the cue ball, or load an example."
+            } else {
+                applyLayout(table, found.angle, found.power)
+                message = "${type.label} is ready. Press Shoot."
+            }
+        } finally {
+            searching = false
+        }
     }
 
     fun letBotAim() = whenStill {
@@ -73,6 +138,7 @@ class PracticeGame : ViewModel() {
         } else {
             angle = planned.angle
             power = planned.power
+            spin = Spin.NONE
             refresh()
             message = if (planned.target == null) "Bot: no clear pot, so hit the nearest ball hard."
             else "Bot: go for ball ${planned.target}. Press Shoot."
@@ -85,11 +151,14 @@ class PracticeGame : ViewModel() {
         balls = layout
         angle = normalise(newAngle)
         power = newPower.coerceIn(MIN_POWER, 1.0)
+        spin = Spin.NONE
         refresh()
     }
 
     fun shoot() = whenStill {
-        shot = Simulation(balls, angle, power)
+        if (!canShoot) return@whenStill
+        ballsBefore = balls
+        shot = Simulation(balls, angle, power, spin)
         message = ""
         moving = true
     }
@@ -106,7 +175,22 @@ class PracticeGame : ViewModel() {
         shot = null
         moving = false
         val scratched = CUE_ID in done.potted
-        if (scratched) balls = listOf(freeCueSpot(balls)) + balls
+        if (scratched) balls = listOf(freeSpot(CUE_ID, PoolTable.cueSpot, balls)) + balls
+        spin = Spin.NONE
+
+        val current = match
+        if (current != null) {
+            val result = EightBallRules.judge(
+                current,
+                ShotFacts(ballsBefore.map { it.id }, done.firstHit, done.potted.toList(), done.railAfterHit),
+            )
+            if (result.respotEight) balls = balls + freeSpot(EIGHT_ID, PoolTable.rackSpot, balls)
+            match = result.state
+            message = result.message
+            refresh()
+            return
+        }
+
         val pottedBalls = done.potted.filter { it != CUE_ID }
         val left = balls.count { it.id != CUE_ID }
         message = when {
@@ -121,19 +205,18 @@ class PracticeGame : ViewModel() {
         refresh()
     }
 
-    private fun freeCueSpot(others: List<PoolBall>): PoolBall {
-        val spot = PoolTable.cueSpot
+    private fun freeSpot(id: Int, spot: Pt, others: List<PoolBall>): PoolBall {
         val offsets = generateSequence(0) { it + 1 }.take(20).flatMap { sequenceOf(it * 0.02, -it * 0.02) }
         for (dx in offsets) for (dy in offsets) {
             if (PoolTable.isFree(spot.x + dx, spot.y + dy, others)) {
-                return PoolBall(CUE_ID, spot.x + dx, spot.y + dy)
+                return PoolBall(id, spot.x + dx, spot.y + dy)
             }
         }
-        return PoolBall(CUE_ID, spot.x, spot.y)
+        return PoolBall(id, spot.x, spot.y)
     }
 
     private fun refresh() {
-        prediction = predict(balls, angle, power)
+        prediction = predict(balls, angle, power, spin)
     }
 
     private inline fun whenStill(block: () -> Unit) {
