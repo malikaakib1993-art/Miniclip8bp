@@ -84,6 +84,54 @@ class MainActivity : Activity() {
             }
         })
 
+
+        val groupTitle = TextView(this).apply {
+            text = "MY BALL GROUP"
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            setPadding(0, 22, 0, 8)
+        }
+        root.addView(groupTitle)
+
+        val groupChoices = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.VERTICAL
+        }
+        val choices = listOf(
+            "Solids (1–7)" to com.example.eightballai.aiming.GroupSelection.SOLIDS,
+            "Stripes (9–15)" to com.example.eightballai.aiming.GroupSelection.STRIPES,
+            "Unknown (both groups)" to com.example.eightballai.aiming.GroupSelection.UNKNOWN
+        )
+        val saved = com.example.eightballai.aiming.GroupSelection.get(this)
+        choices.forEach { (label, value) ->
+            val radio = android.widget.RadioButton(this).apply {
+                text = label
+                tag = value
+                setTextColor(Color.WHITE)
+                isChecked = saved == value
+            }
+            groupChoices.addView(radio)
+        }
+        var clearedCheck: android.widget.CheckBox? = null
+        groupChoices.setOnCheckedChangeListener { rg, id ->
+            rg.findViewById<android.widget.RadioButton>(id)?.tag?.toString()?.let {
+                com.example.eightballai.aiming.GroupSelection.set(this, it)
+                com.example.eightballai.aiming.GroupSelection.setCleared(this, false)
+                clearedCheck?.isChecked = false
+            }
+        }
+        root.addView(groupChoices)
+
+        clearedCheck = android.widget.CheckBox(this).apply {
+            text = "My group cleared — 8-ball is now legal"
+            setTextColor(Color.WHITE)
+            isChecked = com.example.eightballai.aiming.GroupSelection.isCleared(this@MainActivity)
+            setOnCheckedChangeListener { _, checked ->
+                com.example.eightballai.aiming.GroupSelection.setCleared(this@MainActivity, checked)
+            }
+        }
+        root.addView(clearedCheck)
+
+
         setContentView(root)
     }
 

@@ -1,5 +1,7 @@
 package com.example.eightballai.overlay
 
+import com.example.eightballai.aiming.GroupSelection
+
 import android.app.Service
 import android.content.Intent
 import android.graphics.Canvas
@@ -267,7 +269,7 @@ class AimOverlayService : Service() {
                 )
             }
 
-            val recommendation = AutoShotAssistant.recommend(balls)
+            val recommendation = AutoShotAssistant.recommend(balls, GroupSelection.get(this), GroupSelection.isCleared(this))
 
             if (recommendation != null) {
                 val cue = balls.firstOrNull { it.kind == "cue" }

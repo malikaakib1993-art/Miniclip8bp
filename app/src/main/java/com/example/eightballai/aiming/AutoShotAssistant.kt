@@ -37,15 +37,26 @@ object AutoShotAssistant {
         Pocket("Bottom-right", RIGHT - 0.006, BOTTOM - 0.006)
     )
 
-    fun recommend(balls: List<Ball>): ShotRecommendation? {
+    fun recommend(balls: List<Ball>, playerGroup: String = GroupSelection.UNKNOWN, groupCleared: Boolean = false): ShotRecommendation? {
         val cue = balls.firstOrNull { it.kind == "cue" } ?: return null
         val objects = balls.filter { it.kind != "cue" }
+        val targetBalls = when (playerGroup) {
+            GroupSelection.SOLIDS -> {
+                val own = objects.filter { it.kind == "solid" }
+                if (own.isNotEmpty()) own else if (groupCleared) objects.filter { it.kind == "eight" } else emptyList()
+            }
+            GroupSelection.STRIPES -> {
+                val own = objects.filter { it.kind == "stripe" }
+                if (own.isNotEmpty()) own else if (groupCleared) objects.filter { it.kind == "eight" } else emptyList()
+            }
+            else -> objects.filter { it.kind != "eight" }
+        }
 
         if (objects.isEmpty()) return null
 
         val candidates = mutableListOf<ShotRecommendation>()
 
-        for (target in objects) {
+        for (target in targetBalls) {
             for (pocket in pockets) {
                 val tx = target.x.toDouble()
                 val ty = target.y.toDouble()
