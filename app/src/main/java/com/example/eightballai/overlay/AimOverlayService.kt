@@ -13,6 +13,9 @@ import android.os.Build
 import android.os.IBinder
 import android.view.View
 import android.view.WindowManager
+import android.view.Gravity
+import android.widget.Button
+import android.widget.PopupMenu
 import com.example.eightballai.aiming.AutoShotAssistant
 import com.example.eightballai.vision.BallKind
 import com.example.eightballai.vision.LiveBoardState
@@ -21,6 +24,7 @@ class AimOverlayService : Service() {
 
     private lateinit var wm: WindowManager
     private var guide: GuideView? = null
+    private var modeButton: Button? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -56,6 +60,44 @@ class AimOverlayService : Service() {
         }
 
         wm.addView(guide, params)
+
+        // A separate, touchable control sits above the non-touchable drawing layer.
+        val buttonType = type
+        val buttonParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            buttonType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = 18
+            y = 90
+        }
+        modeButton = Button(this).apply {
+            text = "SHOT: DIRECT"
+            textSize = 11f
+            setOnClickListener { view ->
+                val menu = PopupMenu(this@AimOverlayService, view)
+                val modes = listOf(
+                    "Direct shot", "Bank shot", "Kick shot", "Cushion shot",
+                    "Trick shot", "Kiss shot", "Combination shot"
+                )
+                modes.forEachIndexed { index, title ->
+                    menu.menu.add(0, index, index, title)
+                }
+                menu.setOnMenuItemClickListener { item ->
+                    val selected = modes[item.itemId]
+                    modeButton?.text = "SHOT: " + selected.uppercase()
+                    ShotModeSelection.current = selected
+                    guide?.invalidate()
+                    true
+                }
+                menu.show()
+            }
+        }
+        wm.addView(modeButton, buttonParams)
     }
 
     override fun onStartCommand(
@@ -71,6 +113,8 @@ class AimOverlayService : Service() {
             }
         }
         guide = null
+        modeButton?.let { if (it.isAttachedToWindow) wm.removeView(it) }
+        modeButton = null
         super.onDestroy()
     }
 
@@ -333,7 +377,7 @@ class AimOverlayService : Service() {
 
                 text(
                     canvas,
-                    "Candidate: ${recommendation.pocketName}",
+                    "${ShotModeSelection.current}: ${recommendation.pocketName}",
                     statusX,
                     statusY + 88f,
                     Color.GREEN,
@@ -409,4 +453,11 @@ class AimOverlayService : Service() {
             postInvalidateDelayed(100)
         }
     }
+}
+
+
+/** Current user-selected visual shot mode for the floating overlay. */
+object ShotModeSelection {
+    @Volatile
+    var current: String = "Direct shot"
 }
