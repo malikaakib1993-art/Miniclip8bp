@@ -462,12 +462,64 @@ object TableDetector {
         if (shift > 0.12f) return fresh
 
         fun lerp(a: Float, b: Float) = a + (b - a) * SMOOTH_ALPHA
-        val corners = fresh.corners.zip(prev.corners) { f, p ->
+
+        // Match the four fresh corners to the previous frame before blending.
+        // This prevents a changed starting corner or winding from blending
+        // unrelated physical corners together.
+        val matchedCorners = if (fresh.corners.size == 4 && prev.corners.size == 4) {
+            var best = fresh.corners
+            var bestCost = Double.POSITIVE_INFINITY
+            for (reverse in 0..1) {
+                for (offset in 0 until 4) {
+                    val candidate = List(4) { i ->
+                        val index = if (reverse == 0) (offset + i) % 4
+                            else (offset - i + 8) % 4
+                        fresh.corners[index]
+                    }
+                    val cost = candidate.indices.sumOf { i ->
+                        val dx = candidate[i].x - prev.corners[i].x
+                        val dy = candidate[i].y - prev.corners[i].y
+                        (dx * dx + dy * dy).toDouble()
+                    }
+                    if (cost < bestCost) {
+                        bestCost = cost
+                        best = candidate
+                    }
+                }
+            }
+            best
+        } else {
+            fresh.corners
+        }
+
+        val corners = matchedCorners.zip(prev.corners) { f, p ->
             Point2D(lerp(p.x, f.x), lerp(p.y, f.y))
         }
-        val pockets = fresh.pockets.zip(prev.pockets) { f, p ->
-            PocketInfo(f.name, lerp(p.x, f.x), lerp(p.y, f.y), lerp(p.radius, f.radius))
+
+        // Match pockets by nearest position, not list index: corner ordering
+        // can change between frames even when the physical table is steady.
+        val pockets = fresh.pockets.map { f ->
+            val p = prev.pockets.minByOrNull { old ->
+                val dx = old.x - f.x
+                val dy = old.y - f.y
+                dx * dx + dy * dy
+            }
+            if (p == null) f else PocketInfo(
+                f.name,
+                lerp(p.x, f.x),
+                lerp(p.y, f.y),
+                lerp(p.radius, f.radius)
+            )
         }
+
+        val matchedOrientation = if (corners.size == 4) {
+            val dx = matchedCorners[1].x - matchedCorners[0].x
+            val dy = matchedCorners[1].y - matchedCorners[0].y
+            Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+        } else {
+            fresh.orientationDeg
+        }
+
         return fresh.copy(
             left = lerp(prev.left, fresh.left),
             top = lerp(prev.top, fresh.top),
@@ -475,7 +527,7 @@ object TableDetector {
             bottom = lerp(prev.bottom, fresh.bottom),
             corners = corners,
             pockets = pockets,
-            orientationDeg = lerp(prev.orientationDeg, fresh.orientationDeg),
+            orientationDeg = matchedOrientation,
             confidence = lerp(prev.confidence, fresh.confidence),
             feltHue = lerp(prev.feltHue, fresh.feltHue),
             feltSat = lerp(prev.feltSat, fresh.feltSat),
