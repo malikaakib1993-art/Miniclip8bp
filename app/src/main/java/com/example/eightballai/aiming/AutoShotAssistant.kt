@@ -1,6 +1,7 @@
 package com.example.eightballai.aiming
 
 import kotlin.math.*
+import com.example.eightballai.vision.TableGeometry
 
 data class ShotRecommendation(
     val target: Ball,
@@ -37,7 +38,24 @@ object AutoShotAssistant {
         Pocket("Bottom-right", RIGHT - 0.006, BOTTOM - 0.006)
     )
 
-    fun recommend(balls: List<Ball>, playerGroup: String = GroupSelection.UNKNOWN, groupCleared: Boolean = false): ShotRecommendation? {
+    fun recommend(
+        balls: List<Ball>,
+        playerGroup: String = GroupSelection.UNKNOWN,
+        groupCleared: Boolean = false,
+        table: TableGeometry? = null
+    ): ShotRecommendation? {
+        val left = table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.left?.toDouble() ?: LEFT
+        val right = table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.right?.toDouble() ?: RIGHT
+        val top = table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.top?.toDouble() ?: TOP
+        val bottom = table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.bottom?.toDouble() ?: BOTTOM
+        val detectedPockets = table?.takeIf {
+            it.isDynamic && it.confidence >= 0.45f && it.pockets.size >= 4
+        }?.pockets?.map {
+            Pocket(it.name, it.x.toDouble(), it.y.toDouble())
+        }?.takeIf { list ->
+            list.all { it.x in left..right && it.y in top..bottom }
+        }
+        val activePockets = detectedPockets ?: pockets
         val cue = balls.firstOrNull { it.kind == "cue" } ?: return null
         val objects = balls.filter { it.kind != "cue" }
         val targetBalls = when (playerGroup) {
@@ -57,7 +75,7 @@ object AutoShotAssistant {
         val candidates = mutableListOf<ShotRecommendation>()
 
         for (target in targetBalls) {
-            for (pocket in pockets) {
+            for (pocket in activePockets) {
                 val tx = target.x.toDouble()
                 val ty = target.y.toDouble()
 
@@ -74,10 +92,10 @@ object AutoShotAssistant {
                 val ghostY = ty - uy * BALL_RADIUS * 2.0
 
                 if (
-                    ghostX < LEFT + BALL_RADIUS ||
-                    ghostX > RIGHT - BALL_RADIUS ||
-                    ghostY < TOP + BALL_RADIUS ||
-                    ghostY > BOTTOM - BALL_RADIUS
+                    ghostX < left + BALL_RADIUS ||
+                    ghostX > right - BALL_RADIUS ||
+                    ghostY < top + BALL_RADIUS ||
+                    ghostY > bottom - BALL_RADIUS
                 ) continue
 
                 val cueX = cue.x.toDouble()

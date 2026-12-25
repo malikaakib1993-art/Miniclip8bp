@@ -269,7 +269,7 @@ class AimOverlayService : Service() {
                 )
             }
 
-            val recommendation = AutoShotAssistant.recommend(balls, GroupSelection.get(context), GroupSelection.isCleared(context))
+            val recommendation = AutoShotAssistant.recommend(balls, GroupSelection.get(context), GroupSelection.isCleared(context), snapshot.table)
 
             if (recommendation != null) {
                 val cue = balls.firstOrNull { it.kind == "cue" }
