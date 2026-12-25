@@ -12,6 +12,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.view.View
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.Gravity
 import android.widget.Button
@@ -72,12 +73,54 @@ class AimOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = 18
-            y = 90
+            val prefs = getSharedPreferences("overlay_controls", MODE_PRIVATE)
+            x = prefs.getInt("button_x", 18).coerceAtLeast(0)
+            y = prefs.getInt("button_y", 90).coerceAtLeast(0)
         }
         modeButton = Button(this).apply {
             text = "SHOT: DIRECT"
             textSize = 11f
+            var downRawX = 0f
+            var downRawY = 0f
+            var startX = 0
+            var startY = 0
+            var dragged = false
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = buttonParams.x
+                        startY = buttonParams.y
+                        dragged = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - downRawX).toInt()
+                        val dy = (event.rawY - downRawY).toInt()
+                        if (kotlin.math.abs(dx) > 6 || kotlin.math.abs(dy) > 6) dragged = true
+                        if (dragged) {
+                            buttonParams.x = (startX - dx).coerceAtLeast(0)
+                            buttonParams.y = (startY + dy).coerceAtLeast(0)
+                            try { wm.updateViewLayout(view, buttonParams) } catch (_: Exception) { }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (dragged) {
+                            getSharedPreferences("overlay_controls", MODE_PRIVATE).edit()
+                                .putInt("button_x", buttonParams.x)
+                                .putInt("button_y", buttonParams.y)
+                                .apply()
+                        } else {
+                            view.performClick()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            }
             setOnClickListener { view ->
                 val menu = PopupMenu(this@AimOverlayService, view)
                 val modes = listOf(
