@@ -140,6 +140,14 @@ class AimOverlayService : Service() {
 
             val frameW = snapshot.frameWidth
             val frameH = snapshot.frameHeight
+            text(
+                canvas,
+                "DBG View:${width}x${height} Frame:${frameW}x${frameH} Loc:${screenLoc[0]},${screenLoc[1]}",
+                statusX,
+                statusY + 30f,
+                Color.YELLOW,
+                16f
+            )
 
             if ((width >= height) != (frameW >= frameH)) {
                 text(
