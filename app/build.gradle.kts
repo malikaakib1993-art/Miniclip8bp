@@ -28,6 +28,10 @@ android {
         }
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     buildFeatures {
         compose = true
     }
@@ -56,4 +60,10 @@ dependencies {
     implementation("org.opencv:opencv:4.10.0")
 
     testImplementation("junit:junit:4.13.2")
+
+    // Runs the practice screen in unit tests to check its layout
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

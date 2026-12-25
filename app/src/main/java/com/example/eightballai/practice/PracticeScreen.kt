@@ -6,14 +6,16 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -38,7 +40,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -65,72 +66,90 @@ fun PracticeScreen(game: PracticeGame) {
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Background, surface = Color(0xFF18252E))) {
-        Column(
+        // The table stays put. Only the controls scroll.
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Background)
                 .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Offline practice", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-            ChipRow(PracticeGame.Mode.entries, game.mode, { it.label }) { game.mode = it }
-            Table(game, Modifier.align(Alignment.CenterHorizontally))
-            Text(statusText(game), color = Accent, modifier = Modifier.testTag("status"))
-
-            Text("Aim angle: ${String.format(Locale.US, "%.1f", game.angle)}°", color = Color.White)
-            Slider(
-                value = game.angle.toFloat(),
-                onValueChange = { game.aim(it.toDouble()) },
-                valueRange = 0f..359.9f, // 360 is the same as 0 and would throw the thumb back to the start
-                enabled = !game.moving,
-            )
-            ScrollingRow {
-                listOf(-1.0, -0.1, 0.1, 1.0).forEach { change ->
-                    OutlinedButton(onClick = { game.aim(game.angle + change) }, enabled = !game.moving) {
-                        Text(String.format(Locale.US, "%+.1f°", change))
-                    }
+            if (maxWidth > maxHeight) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.weight(1.4f).fillMaxHeight(), contentAlignment = Alignment.Center) { Table(game) }
+                    Controls(game, Modifier.weight(1f).fillMaxHeight())
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Table(game)
+                    Controls(game, Modifier.weight(1f).fillMaxWidth())
                 }
             }
-            Text("Power: ${(game.power * 100).roundToInt()}%", color = Color.White)
-            Slider(
-                value = game.power.toFloat(),
-                onValueChange = { game.changePower(it.toDouble()) },
-                valueRange = PracticeGame.MIN_POWER.toFloat()..1f,
-                enabled = !game.moving,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = game::shoot, enabled = !game.moving) { Text("Shoot") }
-                OutlinedButton(onClick = game::reset) { Text("Reset table") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = game.showPaths, onCheckedChange = { game.showPaths = it })
-                Text("Show aim and ball paths", color = Color.White)
-            }
-
-            when (game.mode) {
-                PracticeGame.Mode.AIM -> Unit
-                PracticeGame.Mode.BOT -> {
-                    Text("Bot difficulty", color = Color.White)
-                    ChipRow(Difficulty.entries, game.difficulty, { it.label }) { game.difficulty = it }
-                    Button(onClick = game::letBotAim, enabled = !game.moving) { Text("Bot chooses a shot") }
-                }
-                PracticeGame.Mode.PRESETS -> {
-                    Text("Each preset sets up its own table.", color = Color.LightGray)
-                    ShotPreset.entries.forEach { preset ->
-                        OutlinedButton(onClick = { game.usePreset(preset) }, enabled = !game.moving) {
-                            Text(preset.label)
-                        }
-                    }
-                }
-            }
-
-            Text(
-                "Drag on the table to aim. Tap an empty spot to move the cue ball.",
-                color = Color.LightGray,
-            )
         }
+    }
+}
+
+@Composable
+private fun Controls(game: PracticeGame, modifier: Modifier) {
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Room for two lines, so the sliders do not move while the text changes.
+        Text(statusText(game), color = Accent, minLines = 2, modifier = Modifier.testTag("status"))
+        ChipRow(PracticeGame.Mode.entries, game.mode, { it.label }) { game.mode = it }
+
+        Text("Aim angle: ${String.format(Locale.US, "%.1f", game.angle)}°", color = Color.White)
+        Slider(
+            value = game.angle.toFloat(),
+            onValueChange = { game.aim(it.toDouble()) },
+            valueRange = 0f..359.9f, // 360 is the same as 0 and would throw the thumb back to the start
+            enabled = !game.moving,
+        )
+        ScrollingRow {
+            listOf(-1.0, -0.1, 0.1, 1.0).forEach { change ->
+                OutlinedButton(onClick = { game.aim(game.angle + change) }, enabled = !game.moving) {
+                    Text(String.format(Locale.US, "%+.1f°", change))
+                }
+            }
+        }
+        Text("Power: ${(game.power * 100).roundToInt()}%", color = Color.White)
+        Slider(
+            value = game.power.toFloat(),
+            onValueChange = { game.changePower(it.toDouble()) },
+            valueRange = PracticeGame.MIN_POWER.toFloat()..1f,
+            enabled = !game.moving,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = game::shoot, enabled = !game.moving) { Text("Shoot") }
+            OutlinedButton(onClick = game::reset) { Text("Reset table") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = game.showPaths, onCheckedChange = { game.showPaths = it })
+            Text("Show aim and ball paths", color = Color.White)
+        }
+
+        when (game.mode) {
+            PracticeGame.Mode.AIM -> Unit
+            PracticeGame.Mode.BOT -> {
+                Text("Bot difficulty", color = Color.White)
+                ChipRow(Difficulty.entries, game.difficulty, { it.label }) { game.difficulty = it }
+                Button(onClick = game::letBotAim, enabled = !game.moving) { Text("Bot chooses a shot") }
+            }
+            PracticeGame.Mode.PRESETS -> {
+                Text("Each preset sets up its own table.", color = Color.LightGray)
+                ShotPreset.entries.forEach { preset ->
+                    OutlinedButton(onClick = { game.usePreset(preset) }, enabled = !game.moving) {
+                        Text(preset.label)
+                    }
+                }
+            }
+        }
+
+        Text(
+            "Drag on the table to aim. Tap an empty spot to move the cue ball.",
+            color = Color.LightGray,
+        )
     }
 }
 
@@ -165,14 +184,10 @@ private fun ScrollingRow(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Table(game: PracticeGame, modifier: Modifier) {
+private fun Table(game: PracticeGame) {
     val ratio = (FULL_WIDTH / FULL_HEIGHT).toFloat()
-    // In landscape, leave room beside the table to scroll: dragging on the table itself aims.
-    val maxWidth = (LocalConfiguration.current.screenHeightDp * 0.6f * ratio).dp
     Canvas(
-        modifier = modifier
-            .widthIn(max = maxWidth)
-            .fillMaxWidth()
+        modifier = Modifier
             .aspectRatio(ratio)
             .testTag("table")
             .pointerInput(game) {
