@@ -509,7 +509,7 @@ object TableDetector {
         if (unstable) {
             val pending = pendingTable
             val pendingMatched = if (pending != null) align(pending.corners, fresh.corners) else emptyList()
-            val repeatDistance = if (pendingMatched.size == 4 && pending.corners.size == 4) {
+            val repeatDistance = if (pending != null && pendingMatched.size == 4 && pending.corners.size == 4) {
                 pendingMatched.zip(pending.corners).map { (a, b) ->
                     hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()).toFloat()
                 }.average().toFloat()
