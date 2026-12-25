@@ -428,11 +428,21 @@ object TableDetector {
 
     private fun orderCorners(points: List<Point>): List<Point> {
         if (points.size != 4) return points
-        val tl = points.minByOrNull { it.x + it.y } ?: points[0]
-        val br = points.maxByOrNull { it.x + it.y } ?: points[2]
-        val tr = points.minByOrNull { it.y - it.x } ?: points[1]
-        val bl = points.maxByOrNull { it.y - it.x } ?: points[3]
-        return listOf(tl, tr, br, bl)
+
+        // Sort around the centroid first. Independent x+y / y-x extrema can
+        // select unstable corner pairs when the table is rotated or skewed.
+        val centerX = points.sumOf { it.x } / 4.0
+        val centerY = points.sumOf { it.y } / 4.0
+        val clockwise = points.sortedBy {
+            atan2(it.y - centerY, it.x - centerX)
+        }
+
+        // In screen coordinates, atan2 ordering gives a clockwise polygon.
+        // Start consistently at the corner nearest the upper-left screen area.
+        val start = clockwise.indices.minByOrNull {
+            clockwise[it].x + clockwise[it].y
+        } ?: 0
+        return List(4) { clockwise[(start + it) % 4] }
     }
 
     private fun signedPolygonArea(pts: List<Point>): Double {
