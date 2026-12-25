@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.os.IBinder
 import android.view.View
 import android.view.WindowManager
+import com.example.eightballai.aiming.AutoShotAssistant
 import com.example.eightballai.vision.LiveBoardState
 
 class AimOverlayService : Service() {
@@ -23,10 +24,11 @@ class AimOverlayService : Service() {
         guide = GuideView(this)
 
         val type =
-            if (android.os.Build.VERSION.SDK_INT >= 26)
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
+            } else {
                 WindowManager.LayoutParams.TYPE_PHONE
+            }
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -48,7 +50,11 @@ class AimOverlayService : Service() {
     ): Int = START_STICKY
 
     override fun onDestroy() {
-        guide?.let { wm.removeView(it) }
+        guide?.let {
+            if (it.isAttachedToWindow) {
+                wm.removeView(it)
+            }
+        }
         guide = null
         super.onDestroy()
     }
@@ -59,26 +65,53 @@ class AimOverlayService : Service() {
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
+        private fun line(
+            canvas: Canvas,
+            x1: Float,
+            y1: Float,
+            x2: Float,
+            y2: Float,
+            color: Int,
+            thickness: Float
+        ) {
+            paint.color = color
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = thickness
+            paint.strokeCap = Paint.Cap.ROUND
+            canvas.drawLine(x1, y1, x2, y2, paint)
+        }
+
+        private fun text(
+            canvas: Canvas,
+            value: String,
+            x: Float,
+            y: Float,
+            color: Int = Color.WHITE,
+            size: Float = 25f
+        ) {
+            paint.color = color
+            paint.style = Paint.Style.FILL
+            paint.textSize = size
+            canvas.drawText(value, x, y, paint)
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
 
             val balls = LiveBoardState.getBalls()
             val aimLine = LiveBoardState.getAimLine()
 
-            paint.style = Paint.Style.FILL
-            paint.textSize = 27f
-            paint.color = Color.YELLOW
-
             if (!LiveBoardState.isLive) {
-                canvas.drawText(
+                text(
+                    canvas,
                     "Waiting for screen detection...",
-                    25f, 55f, paint
+                    25f, 55f, Color.YELLOW
                 )
-                postInvalidateDelayed(200)
+                postInvalidateDelayed(250)
                 return
             }
 
-            val radius = (width / 75f).coerceIn(9f, 17f)
+            val radius = (width * 0.0092f).coerceIn(9f, 22f)
 
             for (ball in balls) {
                 val x = ball.x * width
@@ -86,8 +119,7 @@ class AimOverlayService : Service() {
 
                 paint.style = Paint.Style.FILL
                 paint.color =
-                    if (ball.kind == "cue") Color.WHITE
-                    else Color.YELLOW
+                    if (ball.kind == "cue") Color.WHITE else Color.YELLOW
 
                 canvas.drawCircle(x, y, radius, paint)
 
@@ -98,42 +130,107 @@ class AimOverlayService : Service() {
             }
 
             if (aimLine != null) {
-                paint.color = Color.CYAN
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 4f
-                paint.strokeCap = Paint.Cap.ROUND
-
-                canvas.drawLine(
+                line(
+                    canvas,
                     aimLine.startX * width,
                     aimLine.startY * height,
                     aimLine.endX * width,
                     aimLine.endY * height,
-                    paint
-                )
-
-                paint.style = Paint.Style.FILL
-                paint.color = Color.GREEN
-                canvas.drawText(
-                    "White guideline detected",
-                    25f, 55f, paint
-                )
-            } else {
-                paint.style = Paint.Style.FILL
-                paint.color = Color.YELLOW
-                canvas.drawText(
-                    "Aim line not detected",
-                    25f, 55f, paint
+                    Color.CYAN,
+                    2.5f
                 )
             }
 
-            paint.color = Color.WHITE
-            paint.textSize = 24f
-            canvas.drawText(
+            val recommendation = AutoShotAssistant.recommend(balls)
+
+            if (recommendation == null) {
+                text(
+                    canvas,
+                    "No clear direct pot candidate",
+                    25f, 55f, Color.YELLOW
+                )
+            } else {
+                val cue = balls.firstOrNull { it.kind == "cue" }
+
+                if (cue != null) {
+                    line(
+                        canvas,
+                        cue.x * width,
+                        cue.y * height,
+                        recommendation.ghostX * width,
+                        recommendation.ghostY * height,
+                        Color.CYAN,
+                        5f
+                    )
+                }
+
+                val target = recommendation.target
+
+                line(
+                    canvas,
+                    target.x * width,
+                    target.y * height,
+                    recommendation.pocketX * width,
+                    recommendation.pocketY * height,
+                    Color.GREEN,
+                    4f
+                )
+
+                val gx = recommendation.ghostX * width
+                val gy = recommendation.ghostY * height
+
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 4f
+                paint.color = Color.MAGENTA
+                canvas.drawCircle(gx, gy, radius, paint)
+
+                paint.style = Paint.Style.FILL
+                paint.color = Color.GREEN
+                canvas.drawCircle(
+                    recommendation.pocketX * width,
+                    recommendation.pocketY * height,
+                    8f,
+                    paint
+                )
+
+                text(
+                    canvas,
+                    "Candidate: ${recommendation.pocketName}",
+                    25f, 55f, Color.GREEN
+                )
+
+                text(
+                    canvas,
+                    "Angle: %.1f deg".format(recommendation.angleDegrees),
+                    25f, 88f
+                )
+
+                text(
+                    canvas,
+                    "Estimated power: ${recommendation.powerPercent}%",
+                    25f, 120f
+                )
+
+                text(
+                    canvas,
+                    "Ghost ball: magenta circle",
+                    25f, 152f, Color.MAGENTA, 21f
+                )
+
+                text(
+                    canvas,
+                    "Visual estimate only - group not identified",
+                    25f, 184f, Color.YELLOW, 19f
+                )
+            }
+
+            text(
+                canvas,
                 "Detected balls: ${balls.size}",
-                25f, 90f, paint
+                25f, height - 35f, Color.WHITE, 22f
             )
 
-            postInvalidateDelayed(150)
+            postInvalidateDelayed(250)
         }
     }
 }

@@ -1,0 +1,158 @@
+package com.example.eightballai.aiming
+
+import kotlin.math.*
+
+data class ShotRecommendation(
+    val target: Ball,
+    val pocketName: String,
+    val pocketX: Float,
+    val pocketY: Float,
+    val ghostX: Float,
+    val ghostY: Float,
+    val angleDegrees: Double,
+    val powerPercent: Int,
+    val score: Double
+)
+
+object AutoShotAssistant {
+
+    private const val BALL_RADIUS = 0.0092
+    private const val LEFT = 0.196
+    private const val RIGHT = 0.804
+    private const val TOP = 0.237
+    private const val BOTTOM = 0.912
+
+    private data class Pocket(
+        val name: String,
+        val x: Double,
+        val y: Double
+    )
+
+    private val pockets = listOf(
+        Pocket("Top-left", LEFT + 0.006, TOP + 0.006),
+        Pocket("Top-middle", 0.5, TOP + 0.006),
+        Pocket("Top-right", RIGHT - 0.006, TOP + 0.006),
+        Pocket("Bottom-left", LEFT + 0.006, BOTTOM - 0.006),
+        Pocket("Bottom-middle", 0.5, BOTTOM - 0.006),
+        Pocket("Bottom-right", RIGHT - 0.006, BOTTOM - 0.006)
+    )
+
+    fun recommend(balls: List<Ball>): ShotRecommendation? {
+        val cue = balls.firstOrNull { it.kind == "cue" } ?: return null
+        val objects = balls.filter { it.kind != "cue" }
+
+        if (objects.isEmpty()) return null
+
+        val candidates = mutableListOf<ShotRecommendation>()
+
+        for (target in objects) {
+            for (pocket in pockets) {
+                val tx = target.x.toDouble()
+                val ty = target.y.toDouble()
+
+                val dx = pocket.x - tx
+                val dy = pocket.y - ty
+                val objectDistance = hypot(dx, dy)
+
+                if (objectDistance < 0.0001) continue
+
+                val ux = dx / objectDistance
+                val uy = dy / objectDistance
+
+                val ghostX = tx - ux * BALL_RADIUS * 2.0
+                val ghostY = ty - uy * BALL_RADIUS * 2.0
+
+                if (
+                    ghostX < LEFT + BALL_RADIUS ||
+                    ghostX > RIGHT - BALL_RADIUS ||
+                    ghostY < TOP + BALL_RADIUS ||
+                    ghostY > BOTTOM - BALL_RADIUS
+                ) continue
+
+                val cueX = cue.x.toDouble()
+                val cueY = cue.y.toDouble()
+
+                val cueDistance = hypot(ghostX - cueX, ghostY - cueY)
+                if (cueDistance < 0.0001) continue
+
+                val blockers = objects.filter { it !== target }
+
+                val cueBlocked = blockers.any { ball ->
+                    distanceToSegment(
+                        ball.x.toDouble(), ball.y.toDouble(),
+                        cueX, cueY, ghostX, ghostY
+                    ) < BALL_RADIUS * 2.15
+                }
+
+                if (cueBlocked) continue
+
+                val objectBlocked = blockers.any { ball ->
+                    distanceToSegment(
+                        ball.x.toDouble(), ball.y.toDouble(),
+                        tx, ty, pocket.x, pocket.y
+                    ) < BALL_RADIUS * 2.15
+                }
+
+                if (objectBlocked) continue
+
+                val shotX = ghostX - cueX
+                val shotY = ghostY - cueY
+
+                val dot = (shotX * ux + shotY * uy) / cueDistance
+
+                val cutAngle = Math.toDegrees(
+                    acos(dot.coerceIn(-1.0, 1.0))
+                )
+
+                val totalDistance = cueDistance + objectDistance
+                val score = cutAngle * 1.4 + totalDistance * 100.0
+
+                val power = (
+                    totalDistance * 240.0 + cutAngle * 0.45
+                ).roundToInt().coerceIn(20, 85)
+
+                candidates.add(
+                    ShotRecommendation(
+                        target = target,
+                        pocketName = pocket.name,
+                        pocketX = pocket.x.toFloat(),
+                        pocketY = pocket.y.toFloat(),
+                        ghostX = ghostX.toFloat(),
+                        ghostY = ghostY.toFloat(),
+                        angleDegrees = Math.toDegrees(atan2(shotY, shotX)),
+                        powerPercent = power,
+                        score = score
+                    )
+                )
+            }
+        }
+
+        return candidates.minByOrNull { it.score }
+    }
+
+    private fun distanceToSegment(
+        px: Double,
+        py: Double,
+        ax: Double,
+        ay: Double,
+        bx: Double,
+        by: Double
+    ): Double {
+        val dx = bx - ax
+        val dy = by - ay
+        val lengthSquared = dx * dx + dy * dy
+
+        if (lengthSquared < 0.0000001) {
+            return hypot(px - ax, py - ay)
+        }
+
+        val t = (
+            ((px - ax) * dx + (py - ay) * dy) / lengthSquared
+        ).coerceIn(0.0, 1.0)
+
+        val nearestX = ax + t * dx
+        val nearestY = ay + t * dy
+
+        return hypot(px - nearestX, py - nearestY)
+    }
+}
