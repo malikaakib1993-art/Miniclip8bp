@@ -110,6 +110,7 @@ class PracticeGame : ViewModel() {
         val pottedBalls = done.potted.filter { it != CUE_ID }
         val left = balls.count { it.id != CUE_ID }
         message = when {
+            scratched && EIGHT_ID in pottedBalls -> "Scratch on the 8-ball. In a real game that is a loss."
             scratched -> "Scratch! The cue ball is back on the table."
             left == 0 -> "Table cleared! Reset for a new rack."
             EIGHT_ID in pottedBalls -> "8-ball potted with $left still on the table. In a real game that is a loss."

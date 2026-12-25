@@ -126,4 +126,16 @@ class PhysicsTest {
         val cue = game.balls.first { it.id == CUE_ID }
         assertTrue(PoolTable.isFree(cue.x, cue.y, game.balls - cue))
     }
+
+    @Test
+    fun scratchingOnTheEightBallIsALossNotAClearedTable() {
+        val game = PracticeGame()
+        val balls = listOf(PoolBall(CUE_ID, 1.6, 0.6), PoolBall(EIGHT_ID, 1.8, 0.8))
+        val angle = (0 until 3600).map { it / 10.0 }.first { run(balls, it, 1.0).potted.containsAll(listOf(CUE_ID, EIGHT_ID)) }
+        game.applyLayout(balls, angle, 1.0)
+        game.shoot()
+        var frames = 0
+        while (game.moving && frames++ < 5000) game.advance(0.016)
+        assertEquals("Scratch on the 8-ball. In a real game that is a loss.", game.message)
+    }
 }

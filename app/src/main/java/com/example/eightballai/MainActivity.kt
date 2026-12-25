@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.graphics.Color
 import com.example.eightballai.capture.ScreenCaptureManager
@@ -25,7 +26,6 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(28, 36, 28, 36)
-            setBackgroundColor(Color.rgb(16, 24, 32))
         }
 
         fun label(s: String, size: Float = 16f) =
@@ -141,7 +141,13 @@ class MainActivity : Activity() {
         root.addView(clearedCheck)
 
 
-        setContentView(root)
+        // Scrolls when the buttons do not fit, for example in landscape, and stays clear of the system bars.
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(16, 24, 32))
+            isFillViewport = true
+            fitsSystemWindows = true
+            addView(root)
+        })
     }
 
     @Deprecated("Deprecated in Android")

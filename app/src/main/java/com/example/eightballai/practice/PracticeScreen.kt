@@ -83,7 +83,7 @@ fun PracticeScreen(game: PracticeGame) {
             Slider(
                 value = game.angle.toFloat(),
                 onValueChange = { game.aim(it.toDouble()) },
-                valueRange = 0f..360f,
+                valueRange = 0f..359.9f, // 360 is the same as 0 and would throw the thumb back to the start
                 enabled = !game.moving,
             )
             ScrollingRow {
