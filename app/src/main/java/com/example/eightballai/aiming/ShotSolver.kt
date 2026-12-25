@@ -2,7 +2,13 @@ package com.example.eightballai.aiming
 
 import kotlin.math.*
 
-data class Ball(val x: Float, val y: Float, val kind: String = "object")
+data class Ball(
+    val x: Float,
+    val y: Float,
+    val kind: String = "object",
+    val radius: Float = 0.0092f,
+    val confidence: Float = 1f
+)
 data class ShotGuide(val angleDegrees: Double, val contactX: Double, val contactY: Double, val path: List<Pair<Double,Double>>)
 
 object ShotSolver {

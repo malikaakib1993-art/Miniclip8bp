@@ -107,19 +107,29 @@ object AutoShotAssistant {
                 val blockers = objects.filter { it !== target }
 
                 val cueBlocked = blockers.any { ball ->
+                    val combinedRadius = (
+                        cue.radius.coerceIn(0.004f, 0.025f) +
+                        ball.radius.coerceIn(0.004f, 0.025f)
+                    ).toDouble()
+                    val safetyMargin = 1.15 + (1f - ball.confidence.coerceIn(0f, 1f)) * 0.35
                     distanceToSegment(
                         ball.x.toDouble(), ball.y.toDouble(),
                         cueX, cueY, ghostX, ghostY
-                    ) < BALL_RADIUS * 2.15
+                    ) < combinedRadius * safetyMargin
                 }
 
                 if (cueBlocked) continue
 
                 val objectBlocked = blockers.any { ball ->
+                    val combinedRadius = (
+                        target.radius.coerceIn(0.004f, 0.025f) +
+                        ball.radius.coerceIn(0.004f, 0.025f)
+                    ).toDouble()
+                    val safetyMargin = 1.15 + (1f - ball.confidence.coerceIn(0f, 1f)) * 0.35
                     distanceToSegment(
                         ball.x.toDouble(), ball.y.toDouble(),
                         tx, ty, pocket.x, pocket.y
-                    ) < BALL_RADIUS * 2.15
+                    ) < combinedRadius * safetyMargin
                 }
 
                 if (objectBlocked) continue

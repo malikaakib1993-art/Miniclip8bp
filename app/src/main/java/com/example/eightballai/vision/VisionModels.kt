@@ -56,7 +56,7 @@ data class DetectedBall(
     val confidence: Float,
     val trackId: Int = -1
 ) {
-    fun toLegacyBall(): Ball = Ball(x, y, kind.label)
+    fun toLegacyBall(): Ball = Ball(x, y, kind.label, radius, confidence)
 }
 
 /**
