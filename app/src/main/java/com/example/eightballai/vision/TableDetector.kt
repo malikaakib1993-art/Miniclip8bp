@@ -37,6 +37,8 @@ object TableDetector {
     private var lastFrameW = 0
     private var lastFrameH = 0
     private var missedFrames = 0
+    private var pendingTable: TableGeometry? = null
+    private var pendingTableFrames = 0
 
     @Synchronized
     fun reset() {
@@ -44,6 +46,8 @@ object TableDetector {
         lastFrameW = 0
         lastFrameH = 0
         missedFrames = 0
+        pendingTable = null
+        pendingTableFrames = 0
     }
 
     @Synchronized
@@ -457,47 +461,81 @@ object TableDetector {
 
     private fun smoothWithCache(fresh: TableGeometry): TableGeometry {
         val prev = cachedTable ?: return fresh
-        val shift = abs(fresh.left - prev.left) + abs(fresh.right - prev.right) +
-            abs(fresh.top - prev.top) + abs(fresh.bottom - prev.bottom)
-        if (shift > 0.12f) return fresh
-
         fun lerp(a: Float, b: Float) = a + (b - a) * SMOOTH_ALPHA
 
-        // Match the four fresh corners to the previous frame before blending.
-        // This prevents a changed starting corner or winding from blending
-        // unrelated physical corners together.
-        val matchedCorners = if (fresh.corners.size == 4 && prev.corners.size == 4) {
-            var best = fresh.corners
+        // Corner order may rotate or reverse between frames. Test all 8
+        // cyclic/reversed mappings and keep the mapping nearest the last stable table.
+        fun align(reference: List<Point2D>, candidate: List<Point2D>): List<Point2D> {
+            if (reference.size != 4 || candidate.size != 4) return candidate
+            var best = candidate
             var bestCost = Double.POSITIVE_INFINITY
             for (reverse in 0..1) {
                 for (offset in 0 until 4) {
-                    val candidate = List(4) { i ->
+                    val option = List(4) { i ->
                         val index = if (reverse == 0) (offset + i) % 4
                             else (offset - i + 8) % 4
-                        fresh.corners[index]
+                        candidate[index]
                     }
-                    val cost = candidate.indices.sumOf { i ->
-                        val dx = candidate[i].x - prev.corners[i].x
-                        val dy = candidate[i].y - prev.corners[i].y
+                    val cost = option.indices.sumOf { i ->
+                        val dx = option[i].x - reference[i].x
+                        val dy = option[i].y - reference[i].y
                         (dx * dx + dy * dy).toDouble()
                     }
                     if (cost < bestCost) {
                         bestCost = cost
-                        best = candidate
+                        best = option
                     }
                 }
             }
-            best
-        } else {
-            fresh.corners
+            return best
         }
 
-        val corners = matchedCorners.zip(prev.corners) { f, p ->
+        val matched = align(prev.corners, fresh.corners)
+        val cornerJumps = matched.zip(prev.corners).map { (f, p) ->
+            hypot((f.x - p.x).toDouble(), (f.y - p.y).toDouble()).toFloat()
+        }
+        val maxCornerJump = cornerJumps.maxOrNull() ?: 0f
+        val meanCornerJump = cornerJumps.average().toFloat()
+        val boundsJump = abs(fresh.left - prev.left) + abs(fresh.right - prev.right) +
+            abs(fresh.top - prev.top) + abs(fresh.bottom - prev.bottom)
+
+        // The pool table is stationary during a capture session. A sudden
+        // one/two-corner jump is usually a bad contour, not real table motion.
+        // Reject isolated outliers; accept a changed geometry only after it
+        // appears consistently for three processed frames.
+        val unstable = maxCornerJump > 0.035f || meanCornerJump > 0.020f || boundsJump > 0.12f
+        if (unstable) {
+            val pending = pendingTable
+            val pendingMatched = if (pending != null) align(pending.corners, fresh.corners) else emptyList()
+            val repeatDistance = if (pendingMatched.size == 4 && pending.corners.size == 4) {
+                pendingMatched.zip(pending.corners).map { (a, b) ->
+                    hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()).toFloat()
+                }.average().toFloat()
+            } else {
+                Float.POSITIVE_INFINITY
+            }
+
+            if (repeatDistance < 0.012f) {
+                pendingTableFrames++
+                pendingTable = fresh
+            } else {
+                pendingTable = fresh
+                pendingTableFrames = 1
+            }
+
+            if (pendingTableFrames < 3) return prev
+            pendingTable = null
+            pendingTableFrames = 0
+        } else {
+            pendingTable = null
+            pendingTableFrames = 0
+        }
+
+        val corners = matched.zip(prev.corners) { f, p ->
             Point2D(lerp(p.x, f.x), lerp(p.y, f.y))
         }
 
-        // Match pockets by nearest position, not list index: corner ordering
-        // can change between frames even when the physical table is steady.
+        // Match pockets spatially to avoid swapping their identities on a noisy frame.
         val pockets = fresh.pockets.map { f ->
             val p = prev.pockets.minByOrNull { old ->
                 val dx = old.x - f.x
@@ -512,9 +550,9 @@ object TableDetector {
             )
         }
 
-        val matchedOrientation = if (corners.size == 4) {
-            val dx = matchedCorners[1].x - matchedCorners[0].x
-            val dy = matchedCorners[1].y - matchedCorners[0].y
+        val orientation = if (matched.size == 4) {
+            val dx = matched[1].x - matched[0].x
+            val dy = matched[1].y - matched[0].y
             Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
         } else {
             fresh.orientationDeg
@@ -527,7 +565,7 @@ object TableDetector {
             bottom = lerp(prev.bottom, fresh.bottom),
             corners = corners,
             pockets = pockets,
-            orientationDeg = matchedOrientation,
+            orientationDeg = orientation,
             confidence = lerp(prev.confidence, fresh.confidence),
             feltHue = lerp(prev.feltHue, fresh.feltHue),
             feltSat = lerp(prev.feltSat, fresh.feltSat),
