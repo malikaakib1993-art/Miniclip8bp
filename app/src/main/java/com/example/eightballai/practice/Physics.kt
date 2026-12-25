@@ -1,0 +1,341 @@
+package com.example.eightballai.practice
+
+import kotlin.math.asin
+import kotlin.math.acos
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.random.Random
+
+/** Table units: 1.0 is the table's short side, so the playing area is 2.0 x 1.0. y points down. */
+data class Pt(val x: Double, val y: Double)
+
+data class PoolBall(val id: Int, val x: Double, val y: Double)
+
+const val CUE_ID = 0
+const val EIGHT_ID = 8
+
+object PoolTable {
+    const val WIDTH = 2.0
+    const val HEIGHT = 1.0
+    const val BALL_RADIUS = 0.0225
+    const val CORNER_POCKET_RADIUS = 0.065
+    const val SIDE_POCKET_RADIUS = 0.05
+
+    val pockets = listOf(
+        Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(2.0, 0.0),
+        Pt(0.0, 1.0), Pt(1.0, 1.0), Pt(2.0, 1.0),
+    )
+
+    val cueSpot = Pt(0.5, 0.5)
+
+    fun pocketRadius(p: Pt) = if (p.x == 1.0) SIDE_POCKET_RADIUS else CORNER_POCKET_RADIUS
+
+    fun inPocket(x: Double, y: Double) = pockets.any { hypot(x - it.x, y - it.y) < pocketRadius(it) }
+
+    fun rack(): List<PoolBall> {
+        val order = listOf(1, 9, 2, 10, 8, 3, 4, 11, 5, 12, 13, 6, 14, 7, 15)
+        val gap = BALL_RADIUS * 2 + 0.0005
+        val balls = mutableListOf(PoolBall(CUE_ID, cueSpot.x, cueSpot.y))
+        var next = 0
+        for (row in 0..4) {
+            for (i in 0..row) {
+                balls += PoolBall(order[next++], 1.5 + row * gap * 0.8661, 0.5 + (i - row / 2.0) * gap)
+            }
+        }
+        return balls
+    }
+
+    /** True if a ball centred here would be on the cloth and not touching any ball in [others]. */
+    fun isFree(x: Double, y: Double, others: List<PoolBall>): Boolean =
+        !inPocket(x, y) && others.none { hypot(x - it.x, y - it.y) < BALL_RADIUS * 2 }
+}
+
+/** One shot, advanced in fixed steps so the preview and the real shot give the same result. */
+class Simulation(balls: List<PoolBall>, angleDegrees: Double, power: Double) {
+
+    private val n = balls.size
+    private val ids = IntArray(n) { balls[it].id }
+    private val x = DoubleArray(n) { balls[it].x }
+    private val y = DoubleArray(n) { balls[it].y }
+    private val vx = DoubleArray(n)
+    private val vy = DoubleArray(n)
+    private val inPlay = BooleanArray(n) { true }
+    private val rails = IntArray(n)
+    private var leftover = 0.0
+
+    val potted = mutableListOf<Int>()
+    var firstHit: Int? = null
+        private set
+
+    init {
+        val cue = ids.indexOf(CUE_ID)
+        if (cue >= 0) {
+            val speed = MAX_SPEED * power.coerceIn(0.0, 1.0)
+            val a = Math.toRadians(angleDegrees)
+            vx[cue] = cos(a) * speed
+            vy[cue] = sin(a) * speed
+        }
+    }
+
+    val isMoving: Boolean
+        get() = (0 until n).any { inPlay[it] && isRolling(it) }
+
+    fun balls(): List<PoolBall> = (0 until n).filter { inPlay[it] }.map { PoolBall(ids[it], x[it], y[it]) }
+
+    fun position(id: Int): Pt? {
+        val i = ids.indexOf(id)
+        return if (i >= 0) Pt(x[i], y[i]) else null
+    }
+
+    fun railHits(id: Int): Int = ids.indexOf(id).let { if (it >= 0) rails[it] else 0 }
+
+    fun advance(seconds: Double) {
+        leftover += seconds
+        while (leftover >= STEP) {
+            step()
+            leftover -= STEP
+        }
+    }
+
+    fun runToEnd() {
+        var steps = 0
+        while (isMoving && steps++ < MAX_STEPS) step()
+    }
+
+    fun step() {
+        for (i in 0 until n) if (inPlay[i] && isRolling(i)) moveBall(i)
+        for (i in 0 until n) for (j in i + 1 until n) {
+            if (inPlay[i] && inPlay[j] && (isRolling(i) || isRolling(j))) collide(i, j)
+        }
+    }
+
+    private fun isRolling(i: Int) = vx[i] != 0.0 || vy[i] != 0.0
+
+    private fun moveBall(i: Int) {
+        x[i] += vx[i] * STEP
+        y[i] += vy[i] * STEP
+
+        if (PoolTable.inPocket(x[i], y[i])) {
+            inPlay[i] = false
+            vx[i] = 0.0
+            vy[i] = 0.0
+            potted += ids[i]
+            return
+        }
+
+        val r = PoolTable.BALL_RADIUS
+        if ((x[i] < r && vx[i] < 0) || (x[i] > PoolTable.WIDTH - r && vx[i] > 0)) {
+            vx[i] = -vx[i] * CUSHION
+            rails[i]++
+        }
+        if ((y[i] < r && vy[i] < 0) || (y[i] > PoolTable.HEIGHT - r && vy[i] > 0)) {
+            vy[i] = -vy[i] * CUSHION
+            rails[i]++
+        }
+        x[i] = x[i].coerceIn(r, PoolTable.WIDTH - r)
+        y[i] = y[i].coerceIn(r, PoolTable.HEIGHT - r)
+
+        val speed = hypot(vx[i], vy[i])
+        val slowed = speed - FRICTION * STEP
+        if (slowed <= 0) {
+            vx[i] = 0.0
+            vy[i] = 0.0
+        } else {
+            vx[i] *= slowed / speed
+            vy[i] *= slowed / speed
+        }
+    }
+
+    private fun collide(i: Int, j: Int) {
+        val dx = x[j] - x[i]
+        val dy = y[j] - y[i]
+        val dist = hypot(dx, dy)
+        val touching = PoolTable.BALL_RADIUS * 2
+        if (dist >= touching || dist < 1e-9) return
+        val nx = dx / dist
+        val ny = dy / dist
+
+        val push = (touching - dist) / 2
+        x[i] -= nx * push
+        y[i] -= ny * push
+        x[j] += nx * push
+        y[j] += ny * push
+
+        val closing = (vx[i] - vx[j]) * nx + (vy[i] - vy[j]) * ny
+        if (closing <= 0) return
+        val impulse = closing * (1 + BALL_BOUNCE) / 2
+        vx[i] -= impulse * nx
+        vy[i] -= impulse * ny
+        vx[j] += impulse * nx
+        vy[j] += impulse * ny
+
+        if (firstHit == null) {
+            if (ids[i] == CUE_ID) firstHit = ids[j] else if (ids[j] == CUE_ID) firstHit = ids[i]
+        }
+    }
+
+    companion object {
+        const val STEP = 1.0 / 240
+        private const val MAX_STEPS = 240 * 20
+        private const val MAX_SPEED = 5.0
+        private const val FRICTION = 0.5
+        private const val CUSHION = 0.8
+        private const val BALL_BOUNCE = 0.95
+    }
+}
+
+/** [hitPath] only ever follows [hitBall], the first ball the cue ball touches. */
+data class Prediction(
+    val cuePath: List<Pt>,
+    val hitBall: Int?,
+    val hitPath: List<Pt>,
+    val potted: List<Int>,
+)
+
+fun predict(balls: List<PoolBall>, angle: Double, power: Double): Prediction {
+    val sim = Simulation(balls, angle, power)
+    val cuePath = mutableListOf<Pt>()
+    val hitPath = mutableListOf<Pt>()
+    sim.position(CUE_ID)?.let { cuePath += it }
+    var steps = 0
+    while (sim.isMoving && steps < 480) {
+        val hitBefore = sim.firstHit
+        sim.step()
+        steps++
+        val hit = sim.firstHit
+        if (hit != null && hitBefore == null) {
+            balls.first { it.id == hit }.let { hitPath += Pt(it.x, it.y) }
+        }
+        if (steps % 4 == 0 || (hit != null && hitBefore == null)) {
+            if (CUE_ID !in sim.potted) sim.position(CUE_ID)?.let { cuePath += it }
+            if (hit != null && hit !in sim.potted) sim.position(hit)?.let { hitPath += it }
+        }
+    }
+    sim.runToEnd()
+    return Prediction(cuePath, sim.firstHit, hitPath, sim.potted.toList())
+}
+
+data class PlannedShot(val angle: Double, val power: Double, val target: Int?)
+
+enum class Difficulty(val label: String, val aimErrorDegrees: Double) {
+    EASY("Easy", 3.0),
+    MEDIUM("Medium", 1.0),
+    HARD("Hard", 0.0),
+}
+
+object PracticeBot {
+
+    /** Finds a shot that really pots a ball, then adds an aiming error that depends on [difficulty]. */
+    fun chooseShot(balls: List<PoolBall>, difficulty: Difficulty, random: Random = Random.Default): PlannedShot? {
+        val best = bestShot(balls) ?: return null
+        val e = difficulty.aimErrorDegrees
+        val error = if (e == 0.0) 0.0 else random.nextDouble(-e, e)
+        return best.copy(angle = normalise(best.angle + error))
+    }
+
+    private fun bestShot(balls: List<PoolBall>): PlannedShot? {
+        val cue = balls.firstOrNull { it.id == CUE_ID } ?: return null
+        val objects = balls.filter { it.id != CUE_ID }
+        val targets = objects.filter { it.id != EIGHT_ID }.ifEmpty { objects }
+        if (targets.isEmpty()) return null
+
+        val candidates = mutableListOf<Pair<Double, PlannedShot>>()
+        for (t in targets) for (p in PoolTable.pockets) {
+            val toPocket = hypot(p.x - t.x, p.y - t.y)
+            val ux = (p.x - t.x) / toPocket
+            val uy = (p.y - t.y) / toPocket
+            val ghost = Pt(t.x - ux * PoolTable.BALL_RADIUS * 2, t.y - uy * PoolTable.BALL_RADIUS * 2)
+            val toGhost = hypot(ghost.x - cue.x, ghost.y - cue.y)
+            if (toGhost < 1e-6) continue
+            val cosCut = ((ghost.x - cue.x) * ux + (ghost.y - cue.y) * uy) / toGhost
+            val cut = Math.toDegrees(acos(cosCut.coerceIn(-1.0, 1.0)))
+            if (cut > 70) continue
+            val others = objects.filter { it.id != t.id }
+            if (blocked(Pt(cue.x, cue.y), ghost, others) || blocked(Pt(t.x, t.y), p, others)) continue
+            val angle = degrees(ghost.x - cue.x, ghost.y - cue.y)
+            candidates += (cut + 30 * (toPocket + toGhost)) to PlannedShot(angle, 0.0, t.id)
+        }
+        for ((_, shot) in candidates.sortedBy { it.first }.take(12)) {
+            for (power in listOf(0.35, 0.5, 0.65)) {
+                val sim = Simulation(balls, shot.angle, power).apply { runToEnd() }
+                val spoiled = CUE_ID in sim.potted || (shot.target != EIGHT_ID && EIGHT_ID in sim.potted)
+                if (shot.target in sim.potted && !spoiled) return shot.copy(power = power)
+            }
+        }
+
+        // Nothing can be potted, for example at the break: hit the nearest legal ball hard.
+        val nearest = targets.minByOrNull { hypot(it.x - cue.x, it.y - cue.y) }!!
+        return PlannedShot(degrees(nearest.x - cue.x, nearest.y - cue.y), 1.0, null)
+    }
+
+    private fun blocked(from: Pt, to: Pt, others: List<PoolBall>): Boolean {
+        val dx = to.x - from.x
+        val dy = to.y - from.y
+        val len2 = dx * dx + dy * dy
+        return others.any {
+            val t = (((it.x - from.x) * dx + (it.y - from.y) * dy) / len2).coerceIn(0.0, 1.0)
+            hypot(it.x - from.x - t * dx, it.y - from.y - t * dy) < PoolTable.BALL_RADIUS * 2
+        }
+    }
+}
+
+enum class ShotPreset(
+    val label: String,
+    val balls: List<PoolBall>,
+    val power: Double,
+    private val succeeds: (Simulation) -> Boolean,
+) {
+    STRAIGHT(
+        "Straight shot",
+        listOf(PoolBall(CUE_ID, 1.1, 0.1), PoolBall(1, 1.5, 0.5)),
+        0.4,
+        { 1 in it.potted && it.railHits(1) == 0 },
+    ),
+    BANK(
+        "Bank shot",
+        listOf(PoolBall(CUE_ID, 1.4, 0.8), PoolBall(1, 1.3, 0.35)),
+        0.5,
+        { 1 in it.potted && it.railHits(1) == 1 },
+    ),
+    DOUBLE_BANK(
+        "Double bank",
+        listOf(PoolBall(CUE_ID, 0.7, 0.6), PoolBall(1, 1.2, 0.5)),
+        0.8,
+        { 1 in it.potted && it.railHits(1) == 2 },
+    ),
+    COMBINATION(
+        "Combination",
+        listOf(PoolBall(CUE_ID, 1.15, 0.15), PoolBall(1, 1.5, 0.5), PoolBall(2, 1.7, 0.7)),
+        0.5,
+        { it.firstHit == 1 && 2 in it.potted },
+    );
+
+    /** Aim angle that makes this shot without a scratch: the middle of the widest range that works. */
+    fun solve(): Double? {
+        val cue = balls.first { it.id == CUE_ID }
+        val target = balls.first { it.id == 1 }
+        val centre = degrees(target.x - cue.x, target.y - cue.y)
+        val reach = Math.toDegrees(asin(PoolTable.BALL_RADIUS * 2 / hypot(target.x - cue.x, target.y - cue.y)))
+        val stepSize = 0.05
+        val count = (reach * 2 / stepSize).toInt()
+        var bestStart = 0
+        var bestLength = 0
+        var length = 0
+        for (i in 0..count) {
+            val sim = Simulation(balls, centre - reach + i * stepSize, power).apply { runToEnd() }
+            length = if (succeeds(sim) && CUE_ID !in sim.potted) length + 1 else 0
+            if (length > bestLength) {
+                bestLength = length
+                bestStart = i - length + 1
+            }
+        }
+        if (bestLength == 0) return null
+        return normalise(centre - reach + (bestStart + (bestLength - 1) / 2) * stepSize)
+    }
+}
+
+fun degrees(dx: Double, dy: Double): Double = normalise(Math.toDegrees(atan2(dy, dx)))
+
+fun normalise(angle: Double): Double = ((angle % 360) + 360) % 360
