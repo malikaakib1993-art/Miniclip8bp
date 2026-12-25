@@ -216,7 +216,7 @@ class AimOverlayService : Service() {
             ) {
                 text(
                     canvas,
-                    "Waiting for screen detection...",
+                    LiveBoardState.captureStatus,
                     statusX,
                     statusY,
                     Color.YELLOW
@@ -250,6 +250,8 @@ class AimOverlayService : Service() {
 
             fun mapX(nx: Float): Float = nx * frameW - screenLoc[0]
             fun mapY(ny: Float): Float = ny * frameH - screenLoc[1]
+
+            text(canvas, LiveBoardState.captureStatus, statusX, statusY + 30f, Color.YELLOW, 16f)
 
             val table = snapshot.table
 
