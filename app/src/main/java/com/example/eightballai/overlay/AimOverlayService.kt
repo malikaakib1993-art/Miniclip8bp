@@ -18,6 +18,8 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.PopupMenu
 import com.example.eightballai.aiming.AutoShotAssistant
+import com.example.eightballai.aiming.ShotSolver
+import com.example.eightballai.aiming.TableBounds
 import com.example.eightballai.vision.BallKind
 import com.example.eightballai.vision.LiveBoardState
 
@@ -394,27 +396,36 @@ class AimOverlayService : Service() {
                         line(canvas, mapX(sx), mapY(sy), mapX(ex), mapY(ey), color, widthPx)
                         return
                     }
-                    val l = tb.corners.minOf { it.x }; val r = tb.corners.maxOf { it.x }
-                    val top = tb.corners.minOf { it.y }; val bottom = tb.corners.maxOf { it.y }
-                    val virtual = when (railName) {
-                        "left" -> (2f*l-ex) to ey
-                        "right" -> (2f*r-ex) to ey
-                        "top" -> ex to (2f*top-ey)
-                        else -> ex to (2f*bottom-ey)
+                    val start = tb.toTablePoint(sx, sy)
+                    val end = tb.toTablePoint(ex, ey)
+                    if (start == null || end == null) {
+                        line(canvas, mapX(sx), mapY(sy), mapX(ex), mapY(ey), color, widthPx)
+                        return
                     }
-                    val dx = virtual.first-sx; val dy = virtual.second-sy
-                    val tHit = when (railName) {
-                        "left" -> if (kotlin.math.abs(dx)>1e-6f) (l-sx)/dx else 0f
-                        "right" -> if (kotlin.math.abs(dx)>1e-6f) (r-sx)/dx else 0f
-                        "top" -> if (kotlin.math.abs(dy)>1e-6f) (top-sy)/dy else 0f
-                        else -> if (kotlin.math.abs(dy)>1e-6f) (bottom-sy)/dy else 0f
-                    }.coerceIn(0f,1f)
-                    val bx = sx + dx*tHit; val by = sy + dy*tHit
-                    line(canvas,mapX(sx),mapY(sy),mapX(bx),mapY(by),color,widthPx)
-                    line(canvas,mapX(bx),mapY(by),mapX(ex),mapY(ey),color,widthPx)
+                    // Solve the cushion reflection in perspective-correct table coordinates.
+                    val route = ShotSolver.oneRailPath(
+                        start.x.toDouble(), start.y.toDouble(),
+                        end.x.toDouble(), end.y.toDouble(),
+                        railName,
+                        TableBounds(0.025, 0.975, 0.025, 0.975)
+                    )
+                    val points = route?.points?.mapNotNull { point ->
+                        tb.toScreenPoint(point.first.toFloat(), point.second.toFloat())
+                    }
+                    if (points == null || points.size < 3) {
+                        line(canvas, mapX(sx), mapY(sy), mapX(ex), mapY(ey), color, widthPx)
+                        return
+                    }
+                    for (i in 0 until points.lastIndex) {
+                        line(
+                            canvas, mapX(points[i].x), mapY(points[i].y),
+                            mapX(points[i + 1].x), mapY(points[i + 1].y),
+                            color, widthPx
+                        )
+                    }
                     paint.style = Paint.Style.FILL
                     paint.color = color
-                    canvas.drawCircle(mapX(bx),mapY(by),5f,paint)
+                    canvas.drawCircle(mapX(points[1].x), mapY(points[1].y), 5f, paint)
                 }
 
                 if (cue != null) {
