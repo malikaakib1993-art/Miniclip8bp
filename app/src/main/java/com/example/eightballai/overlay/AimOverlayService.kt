@@ -272,7 +272,7 @@ class AimOverlayService : Service() {
                 tablePath.close()
 
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 6f
+                paint.strokeWidth = 8f
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.strokeJoin = Paint.Join.ROUND
                 paint.color = Color.argb(220, 87, 214, 160)
@@ -364,7 +364,7 @@ class AimOverlayService : Service() {
                     mapX(aimLine.endX),
                     mapY(aimLine.endY),
                     Color.CYAN,
-                    4.5f
+                    8f
                 )
             }
 
@@ -420,12 +420,12 @@ class AimOverlayService : Service() {
                 if (cue != null) {
                     when (mode) {
                         "Bank shot" -> {
-                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,5f)
-                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,rail,Color.GREEN,4.5f)
+                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,8f)
+                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,rail,Color.GREEN,7f)
                         }
                         "Kick shot", "Cushion shot" -> {
                             drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail,Color.CYAN,5f)
-                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,4f)
+                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,7f)
                         }
                         "Trick shot" -> {
                             drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail,Color.CYAN,5f)
