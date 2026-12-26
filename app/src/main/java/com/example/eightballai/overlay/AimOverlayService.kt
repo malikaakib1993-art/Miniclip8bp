@@ -484,10 +484,14 @@ class AimOverlayService : Service() {
                 cachedGroup != selectedGroup ||
                 cachedGroupCleared != selectedGroupCleared
             ) {
-                cachedRecommendation = AutoShotAssistant.recommend(
-                    balls, selectedGroup, selectedGroupCleared, snapshot.table, selectedMode,
-                    preferredTarget = aimHitBall
-                )
+                cachedRecommendation = if (aimHitBall != null) {
+                    AutoShotAssistant.recommend(
+                        balls, selectedGroup, selectedGroupCleared, snapshot.table, selectedMode,
+                        preferredTarget = aimHitBall
+                    )
+                } else {
+                    null
+                }
                 cachedSnapshotTimestamp = snapshot.timestampMs
                 cachedMode = selectedMode
                 cachedGroup = selectedGroup
@@ -745,9 +749,14 @@ class AimOverlayService : Service() {
                     19f
                 )
             } else {
+                val message = if (aimHitBall == null) {
+                    "Aim the in-game cue at a ball"
+                } else {
+                    "No clear " + ShotModeSelection.current.lowercase() + " route"
+                }
                 text(
                     canvas,
-                    "No clear path for selected shot mode",
+                    message,
                     statusX,
                     statusY + 88f,
                     Color.YELLOW,
