@@ -37,6 +37,7 @@ class MainActivity : Activity() {
 
         root.addView(label("8 BALL POOL AI", 26f))
         root.addView(label("Visual screen capture • Aim guide • Offline practice"))
+        root.addView(label("The screen guide only works with the internet off (airplane mode).", 13f))
 
         root.addView(Button(this).apply {
             text = "Grant Floating Overlay Permission"
@@ -57,7 +58,8 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Start Screen Capture"
             setOnClickListener {
-                ScreenCaptureManager.requestPermission(this@MainActivity)
+                if (OfflineLock.isOnline(this@MainActivity)) OfflineLock.showBlocked(this@MainActivity)
+                else ScreenCaptureManager.requestPermission(this@MainActivity)
             }
         })
 
@@ -168,6 +170,11 @@ class MainActivity : Activity() {
                     Uri.parse("package:$packageName")
                 )
             )
+            return
+        }
+
+        if (OfflineLock.isOnline(this)) {
+            OfflineLock.showBlocked(this)
             return
         }
 

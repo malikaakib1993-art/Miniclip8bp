@@ -74,6 +74,7 @@ class OfflineLockTest {
             .putExtra(CaptureService.EXTRA_RESULT_DATA, Intent())
         val service = Robolectric.buildService(CaptureService::class.java, intent).create().startCommand(0, 1)
         assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        assertTrue(org.robolectric.shadows.ShadowToast.getTextOfLatestToast().contains("locked"))
         assertTrue(shadowOf(manager).networkCallbacks.isEmpty())
         service.destroy()
     }
