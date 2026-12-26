@@ -419,6 +419,50 @@ class AimOverlayService : Service() {
                 )
             }
 
+            // Predict where moving balls settle after the current visible aim ray.
+            // Coordinates are rectified to the detected table before simulating collisions.
+            val restingPredictions = if (aimLine != null && table != null && table.corners.size == 4) {
+                val localBallsOrNull = balls.map { ball ->
+                    table.toTablePoint(ball.x, ball.y)?.let { point ->
+                        ball.copy(x = point.x, y = point.y)
+                    }
+                }
+                val cueIndex = balls.indexOfFirst { it.kind == "cue" }
+                val aimPoint = table.toTablePoint(aimLine.endX, aimLine.endY)
+                if (localBallsOrNull.all { it != null } && cueIndex >= 0 && aimPoint != null) {
+                    val localBalls = localBallsOrNull.filterNotNull()
+                    ShotSolver.predictRestingPositions(
+                        localBalls, cueIndex, aimPoint.x.toDouble(), aimPoint.y.toDouble(),
+                        TableBounds(0.025, 0.975, 0.025, 0.975),
+                        ballRadius = 1.0 / 69.0,
+                        initialSpeed = 1.25
+                    ).mapIndexedNotNull { index, stop ->
+                        val start = localBalls[index]
+                        val moved = kotlin.math.hypot(stop.x - start.x, stop.y - start.y) > 0.012
+                        if (!moved) null else stop
+                    }
+                } else emptyList()
+            } else emptyList()
+
+            for (stop in restingPredictions) {
+                val stopPoint = table?.toScreenPoint(stop.x.toFloat(), stop.y.toFloat()) ?: continue
+                val isCueStop = stop.kind == "cue"
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3f
+                paint.color = if (isCueStop) Color.CYAN else Color.YELLOW
+                canvas.drawCircle(mapX(stopPoint.x), mapY(stopPoint.y), 10f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = if (isCueStop) Color.CYAN else Color.YELLOW
+                canvas.drawCircle(mapX(stopPoint.x), mapY(stopPoint.y), 3.5f, paint)
+                labelPaint.color = paint.color
+                labelPaint.textSize = 15f
+                labelPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText(
+                    if (isCueStop) "C STOP" else "BALL STOP",
+                    mapX(stopPoint.x), mapY(stopPoint.y) - 13f, labelPaint
+                )
+            }
+
             val aimHitBall = aimLine?.let { ray ->
                 AutoShotAssistant.findTargetAlongAimLine(
                     balls, ray.startX, ray.startY, ray.endX, ray.endY, frameW, frameH
