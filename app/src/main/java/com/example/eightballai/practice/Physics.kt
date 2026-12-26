@@ -49,7 +49,9 @@ object PoolTable {
 
     /** True if a ball centred here would be on the cloth and not touching any ball in [others]. */
     fun isFree(x: Double, y: Double, others: List<PoolBall>): Boolean =
-        !inPocket(x, y) && others.none { hypot(x - it.x, y - it.y) < BALL_RADIUS * 2 }
+        x in BALL_RADIUS..(WIDTH - BALL_RADIUS) &&
+            y in BALL_RADIUS..(HEIGHT - BALL_RADIUS) &&
+            !inPocket(x, y) && others.none { hypot(x - it.x, y - it.y) < BALL_RADIUS * 2 }
 }
 
 /** One shot, advanced in fixed steps so the preview and the real shot give the same result. */
@@ -312,27 +314,30 @@ enum class ShotPreset(
         { it.firstHit == 1 && 2 in it.potted },
     );
 
-    /** Aim angle that makes this shot without a scratch: the middle of the widest range that works. */
+    /** Search the full circle, since bank shots can start far from the target bearing. */
     fun solve(): Double? {
-        val cue = balls.first { it.id == CUE_ID }
-        val target = balls.first { it.id == 1 }
-        val centre = degrees(target.x - cue.x, target.y - cue.y)
-        val reach = Math.toDegrees(asin(PoolTable.BALL_RADIUS * 2 / hypot(target.x - cue.x, target.y - cue.y)))
-        val stepSize = 0.05
-        val count = (reach * 2 / stepSize).toInt()
+        val increment = 0.5
+        val samples = (360.0 / increment).toInt()
+        fun works(angle: Double): Boolean {
+            val sim = Simulation(balls, normalise(angle), power).apply { runToEnd() }
+            return succeeds(sim) && CUE_ID !in sim.potted
+        }
+        val successful = BooleanArray(samples) { works(it * increment) }
+        if (successful.none { it }) return null
+
         var bestStart = 0
         var bestLength = 0
         var length = 0
-        for (i in 0..count) {
-            val sim = Simulation(balls, centre - reach + i * stepSize, power).apply { runToEnd() }
-            length = if (succeeds(sim) && CUE_ID !in sim.potted) length + 1 else 0
+        for (i in 0 until samples * 2) {
+            length = if (successful[i % samples]) (length + 1).coerceAtMost(samples) else 0
             if (length > bestLength) {
                 bestLength = length
                 bestStart = i - length + 1
             }
         }
-        if (bestLength == 0) return null
-        return normalise(centre - reach + (bestStart + (bestLength - 1) / 2) * stepSize)
+        val middle = normalise((bestStart + (bestLength - 1) / 2.0) * increment)
+        if (works(middle)) return middle
+        return normalise((bestStart + (bestLength - 1) / 2) * increment)
     }
 }
 
