@@ -31,7 +31,8 @@ object TableDetector {
     private const val MAX_TABLE_AREA_FRAC = 0.88
     private const val MIN_ASPECT_RATIO = 1.45f
     private const val MAX_ASPECT_RATIO = 2.65f
-    private const val SMOOTH_ALPHA = 0.22f
+    // A low blend factor damps frame-to-frame contour jitter.
+    private const val SMOOTH_ALPHA = 0.10f
 
     private var cachedTable: TableGeometry? = null
     private var lastFrameW = 0
@@ -557,7 +558,7 @@ object TableDetector {
                 Float.POSITIVE_INFINITY
             }
 
-            if (repeatDistance < 0.012f) {
+            if (repeatDistance < 0.008f) {
                 pendingTableFrames++
                 pendingTable = fresh
             } else {
@@ -565,7 +566,7 @@ object TableDetector {
                 pendingTableFrames = 1
             }
 
-            if (pendingTableFrames < 3) return prev
+            if (pendingTableFrames < 6) return prev
             pendingTable = null
             pendingTableFrames = 0
         } else {
@@ -617,12 +618,10 @@ object TableDetector {
 
     private fun handleMiss(): TableGeometry? {
         missedFrames++
-        return if (missedFrames <= 4) {
-            cachedTable
-        } else {
-            cachedTable = null
-            null
-        }
+        // The physical table does not move during a capture session. Keep the
+        // last accepted geometry through temporary detection failures; reset()
+        // or a display-size change explicitly starts a new calibration session.
+        return cachedTable
     }
 
     /**
