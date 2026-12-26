@@ -300,8 +300,14 @@ class AimOverlayService : Service() {
                 return
             }
 
-            fun mapX(nx: Float): Float = nx * frameW - screenLoc[0]
-            fun mapY(ny: Float): Float = ny * frameH - screenLoc[1]
+            // Map normalized capture coordinates to this overlay view's actual
+            // laid-out size. Android may settle the full-screen overlay bounds a
+            // moment after MediaProjection starts; using frame pixels directly
+            // caused the outline to appear oversized and then shrink.
+            val viewScaleX = width.toFloat() / frameW.toFloat()
+            val viewScaleY = height.toFloat() / frameH.toFloat()
+            fun mapX(nx: Float): Float = nx * frameW * viewScaleX - screenLoc[0]
+            fun mapY(ny: Float): Float = ny * frameH * viewScaleY - screenLoc[1]
 
             text(canvas, LiveBoardState.captureStatus, statusX, statusY + 30f, Color.YELLOW, 16f)
 
@@ -333,29 +339,28 @@ class AimOverlayService : Service() {
                 for (pocket in table.pockets) {
                     val cx = mapX(pocket.x)
                     val cy = mapY(pocket.y)
-                    val radius = (pocket.radius * frameW).coerceIn(14f, 34f)
+                    val radius = (pocket.radius * frameW * viewScaleX).coerceIn(14f, 36f)
                     val bounds = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
-                    val cutShape = Path()
-                    val topPocket = pocket.name.startsWith("top")
-                    val centerPocket = pocket.name.endsWith("center")
+                    val isTop = pocket.name.startsWith("top")
+                    val isCenter = pocket.name.endsWith("center")
+                    val isLeft = pocket.name.endsWith("left")
                     val startAngle = when {
-                        centerPocket && topPocket -> 200f
-                        centerPocket -> 20f
-                        topPocket -> 225f
-                        else -> 45f
+                        isCenter && isTop -> 0f       // top middle mouth opens downward
+                        isCenter -> 180f              // bottom middle mouth opens upward
+                        isTop && isLeft -> 0f         // top-left opens toward table interior
+                        isTop -> 90f                  // top-right opens toward table interior
+                        isLeft -> 270f                // bottom-left opens toward table interior
+                        else -> 180f                  // bottom-right opens toward table interior
                     }
-                    val sweepAngle = if (centerPocket) 140f else 90f
-                    cutShape.arcTo(bounds, startAngle, sweepAngle, true)
-                    val endAngle = startAngle + sweepAngle
-                    val endX = cx + kotlin.math.cos(Math.toRadians(endAngle.toDouble())).toFloat() * radius
-                    val endY = cy + kotlin.math.sin(Math.toRadians(endAngle.toDouble())).toFloat() * radius
-                    cutShape.lineTo(endX, endY)
-                    cutShape.close()
+                    val sweepAngle = if (isCenter) 180f else 90f
 
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = 2.5f
-                    paint.color = Color.argb(185, 0, 230, 118)
-                    canvas.drawPath(cutShape, paint)
+                    paint.strokeCap = Paint.Cap.ROUND
+                    paint.color = Color.argb(195, 0, 230, 118)
+                    // Draw the actual inward-facing curved pocket mouth, not a
+                    // complete circular marker or a filled wedge.
+                    canvas.drawArc(bounds, startAngle, sweepAngle, false, paint)
                 }
             }
 
@@ -373,7 +378,7 @@ class AimOverlayService : Service() {
             for (ball in detectedBalls) {
                 val x = mapX(ball.x)
                 val y = mapY(ball.y)
-                val radius = (ball.radius * frameW).coerceIn(12f, 26f)
+                val radius = (ball.radius * frameW * viewScaleX).coerceIn(12f, 26f)
 
                 val strokeColor = when (ball.kind) {
                     BallKind.CUE -> {
