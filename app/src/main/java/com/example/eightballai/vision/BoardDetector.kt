@@ -137,17 +137,26 @@ object BoardDetector {
                 val radiusPx = ball.radius * canonicalW
                 pointInput.fromArray(
                     Point(cx.toDouble(), cy.toDouble()),
-                    Point((cx + radiusPx).toDouble(), cy.toDouble())
+                    Point((cx + radiusPx).toDouble(), cy.toDouble()),
+                    Point(cx.toDouble(), (cy + radiusPx).toDouble())
                 )
                 Core.perspectiveTransform(pointInput, pointOutput, inverse)
                 val points = pointOutput.toArray()
-                if (points.size != 2) continue
+                if (points.size != 3) continue
                 val screenX = points[0].x / w
                 val screenY = points[0].y / h
-                val screenRadius = kotlin.math.hypot(
+                // A perspective transform can stretch a ball differently along X and Y.
+                // Measure both local radius vectors and use their geometric mean so
+                // the overlay circle does not grow/shrink based on only one axis.
+                val radiusX = kotlin.math.hypot(
                     points[1].x - points[0].x,
                     points[1].y - points[0].y
                 ) / w
+                val radiusY = kotlin.math.hypot(
+                    points[2].x - points[0].x,
+                    points[2].y - points[0].y
+                ) / w
+                val screenRadius = kotlin.math.sqrt((radiusX * radiusY).coerceAtLeast(0.0))
                 if (screenX !in 0.0..1.0 || screenY !in 0.0..1.0) continue
                 mapped.add(
                     ball.copy(
