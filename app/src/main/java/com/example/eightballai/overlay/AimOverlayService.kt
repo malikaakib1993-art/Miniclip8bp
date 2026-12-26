@@ -81,7 +81,7 @@ class AimOverlayService : Service() {
         }
         modeButton = Button(this).apply {
             textSize = 11f
-            updateControlLabel()
+            text = controlLabel()
             var downRawX = 0f
             var downRawY = 0f
             var startX = 0
@@ -176,13 +176,17 @@ class AimOverlayService : Service() {
         wm.addView(modeButton, buttonParams)
     }
 
-    private fun updateControlLabel() {
+    private fun controlLabel(): String {
         val groupLabel = when (GroupSelection.get(this)) {
             GroupSelection.SOLIDS -> "SOLIDS"
             GroupSelection.STRIPES -> "STRIPES"
             else -> "AUTO"
         }
-        modeButton?.text = "SHOT: ${ShotModeSelection.current.uppercase()} • $groupLabel"
+        return "SHOT: ${ShotModeSelection.current.uppercase()} • $groupLabel"
+    }
+
+    private fun updateControlLabel() {
+        modeButton?.text = controlLabel()
     }
 
     override fun onStartCommand(
