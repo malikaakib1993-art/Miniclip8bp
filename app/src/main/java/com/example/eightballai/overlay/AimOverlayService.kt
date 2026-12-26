@@ -472,7 +472,7 @@ class AimOverlayService : Service() {
                     val localBalls = localBallsOrNull.filterNotNull()
                     ShotSolver.predictRestingPositions(
                         localBalls, cueIndex, aimPoint.x.toDouble(), aimPoint.y.toDouble(),
-                        TableBounds(0.025, 0.975, 0.025, 0.975),
+                        TableBounds(0.0, 1.0, 0.0, 1.0),
                         ballRadius = 1.0 / 69.0,
                         initialSpeed = 1.25
                     ).mapIndexedNotNull { index, stop ->
@@ -580,7 +580,7 @@ class AimOverlayService : Service() {
                         start.x.toDouble(), start.y.toDouble(),
                         end.x.toDouble(), end.y.toDouble(),
                         railName,
-                        TableBounds(0.025, 0.975, 0.025, 0.975)
+                        TableBounds(0.0, 1.0, 0.0, 1.0)
                     )
                     val points = route?.points?.mapNotNull { point ->
                         tb.toScreenPoint(point.first.toFloat(), point.second.toFloat())
@@ -612,7 +612,7 @@ class AimOverlayService : Service() {
                     val route = ShotSolver.multiRailPath(
                         start.x.toDouble(), start.y.toDouble(),
                         end.x.toDouble(), end.y.toDouble(),
-                        TableBounds(0.025, 0.975, 0.025, 0.975), 3
+                        TableBounds(0.0, 1.0, 0.0, 1.0), 3
                     ) ?: return
                     val points = route.points.mapNotNull { p ->
                         tb.toScreenPoint(p.first.toFloat(), p.second.toFloat())
@@ -636,7 +636,7 @@ class AimOverlayService : Service() {
                     return ShotSolver.bestOneRailPath(
                         start.x.toDouble(), start.y.toDouble(),
                         end.x.toDouble(), end.y.toDouble(),
-                        TableBounds(0.025, 0.975, 0.025, 0.975)
+                        TableBounds(0.0, 1.0, 0.0, 1.0)
                     )?.rail ?: fallback
                 }
 
