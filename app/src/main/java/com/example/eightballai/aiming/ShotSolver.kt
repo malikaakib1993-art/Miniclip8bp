@@ -154,6 +154,139 @@ object ShotSolver {
         )
     }
 
+    /**
+     * Search a ray direction against the four table rails and reflect it at each cushion.
+     * This supports up to three cushions and returns a route only when it reaches the target
+     * within the supplied tolerance. It is a geometric estimate; pocket jaws/spin are omitted.
+     */
+    fun multiRailPath(
+        startX: Double,
+        startY: Double,
+        endX: Double,
+        endY: Double,
+        bounds: TableBounds = TableBounds(),
+        maxRails: Int = 3,
+        tolerance: Double = 0.018,
+        angleStepDegrees: Double = 0.25
+    ): RailPath? {
+        if (startX !in bounds.left..bounds.right || endX !in bounds.left..bounds.right ||
+            startY !in bounds.top..bounds.bottom || endY !in bounds.top..bounds.bottom) return null
+        val maxBounces = maxRails.coerceIn(1, 3)
+        val step = angleStepDegrees.coerceIn(0.1, 2.0)
+        var best: RailPath? = null
+        var angle = 0.0
+        while (angle < 360.0) {
+            val radians = Math.toRadians(angle)
+            var x = startX
+            var y = startY
+            var dx = cos(radians)
+            var dy = sin(radians)
+            var travelled = 0.0
+            val points = mutableListOf(startX to startY)
+            var bounces = 0
+            var finished = false
+            repeat(maxBounces + 1) {
+                if (finished) return@repeat
+                val tx = when {
+                    dx > 1e-9 -> (bounds.right - x) / dx
+                    dx < -1e-9 -> (bounds.left - x) / dx
+                    else -> Double.POSITIVE_INFINITY
+                }
+                val ty = when {
+                    dy > 1e-9 -> (bounds.bottom - y) / dy
+                    dy < -1e-9 -> (bounds.top - y) / dy
+                    else -> Double.POSITIVE_INFINITY
+                }
+                val tRail = minOf(tx, ty)
+                if (!tRail.isFinite() || tRail <= 1e-8) return@repeat
+                val vx = x + dx * tRail
+                val vy = y + dy * tRail
+                val ex = endX - x
+                val ey = endY - y
+                val projection = (ex * dx + ey * dy).coerceAtLeast(0.0)
+                val closestX = x + dx * projection
+                val closestY = y + dy * projection
+                if (projection <= tRail && hypot(closestX - endX, closestY - endY) <= tolerance) {
+                    points.add(endX to endY)
+                    travelled += hypot(endX - x, endY - y)
+                    val candidate = RailPath("multi", points.toList(), travelled, 0.48f)
+                    if (best == null || candidate.length < best!!.length) best = candidate
+                    finished = true
+                    return@repeat
+                }
+                points.add(vx to vy)
+                travelled += tRail
+                x = vx
+                y = vy
+                bounces++
+                if (bounces > maxBounces) return@repeat
+                if (abs(tx - ty) < 1e-7) {
+                    dx = -dx
+                    dy = -dy
+                } else if (tx < ty) {
+                    dx = -dx
+                } else {
+                    dy = -dy
+                }
+            }
+            angle += step
+        }
+        return best
+    }
+
+    data class CollisionChain(
+        val firstContactX: Double,
+        val firstContactY: Double,
+        val secondBallX: Double,
+        val secondBallY: Double,
+        val path: List<Pair<Double, Double>>,
+        val confidence: Float
+    )
+
+    /**
+     * Geometric two-object collision guide: the first ball is driven toward a second ball,
+     * which is aligned toward the pocket. It does not simulate ball spin or energy transfer.
+     */
+    fun combinationPath(
+        firstX: Double,
+        firstY: Double,
+        secondX: Double,
+        secondY: Double,
+        pocketX: Double,
+        pocketY: Double,
+        ballRadius: Double
+    ): CollisionChain? {
+        val secondToPocketX = pocketX - secondX
+        val secondToPocketY = pocketY - secondY
+        val pocketDistance = hypot(secondToPocketX, secondToPocketY)
+        if (pocketDistance < 1e-6) return null
+        val ux = secondToPocketX / pocketDistance
+        val uy = secondToPocketY / pocketDistance
+        val firstContactX = secondX - ux * ballRadius * 2.0
+        val firstContactY = secondY - uy * ballRadius * 2.0
+        val firstToContact = hypot(firstContactX - firstX, firstContactY - firstY)
+        if (firstToContact < 1e-6) return null
+        val alignment = abs(
+            ((secondX - firstX) * uy - (secondY - firstY) * ux) /
+                hypot(secondX - firstX, secondY - firstY)
+        )
+        val confidence = (1.0 - alignment * 1.8).coerceIn(0.15, 0.78).toFloat()
+        return CollisionChain(
+            firstContactX, firstContactY, secondX, secondY,
+            listOf(firstX to firstY, secondX to secondY, pocketX to pocketY),
+            confidence
+        )
+    }
+
+    /** Suggests relative tip offsets only; values are not game-calibrated. */
+    fun suggestSpin(cutAngleDegrees: Double, distance: Double): Pair<Float, Float> {
+        val cut = (cutAngleDegrees / 90.0).coerceIn(0.0, 1.0)
+        val length = (distance / 0.8).coerceIn(0.0, 1.0)
+        val side = ((cut - 0.35) * 0.45).coerceIn(-0.35, 0.35)
+        val vertical = (0.12 + length * 0.28).coerceIn(0.0, 0.4)
+        return side.toFloat() to vertical.toFloat()
+    }
+
     /** Approximate power guidance only; it is not calibrated to MiniClip's hidden physics. */
     fun estimatePower(distance: Double, cutAngleDegrees: Double, railCount: Int = 0): Int {
         val value = 22.0 + distance.coerceAtLeast(0.0) * 52.0 +
