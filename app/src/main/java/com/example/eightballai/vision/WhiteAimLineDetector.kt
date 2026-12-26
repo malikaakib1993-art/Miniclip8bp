@@ -5,6 +5,7 @@ import android.graphics.Color
 import com.example.eightballai.aiming.Ball
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.atan2
 
 object WhiteAimLineDetector {
 
@@ -46,34 +47,25 @@ object WhiteAimLineDetector {
 
         var best: RayResult? = null
 
-        // Sweep all directions at 1-degree resolution, then refine the best ray.
-        var angle = 0.0
-        while (angle < 360.0) {
-            val res = traceRay(
-                bitmap, w, h, cx, cy, angle,
-                startDistance, maxDistance, sampleStep,
-                objectBalls, ballRadius, table
-            )
-            if (res != null && (best == null || res.score > best.score)) {
-                best = res
+        // Test rays aimed at detected object-ball centers first. The game guide
+        // often ends at the contact ring instead of crossing the ball center,
+        // so sample a narrow angular fan around each candidate target.
+        for (targetBall in objectBalls) {
+            val dx = targetBall.x * w - cx
+            val dy = targetBall.y * h - cy
+            val centerAngle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
+            var offset = -4.0
+            while (offset <= 4.001) {
+                val res = traceRay(
+                    bitmap, w, h, cx, cy, centerAngle + offset,
+                    startDistance, maxDistance, sampleStep,
+                    objectBalls, ballRadius, table
+                )
+                if (res != null && (best == null || res.score > best.score)) {
+                    best = res
+                }
+                offset += 0.25
             }
-            angle += 1.0
-        }
-
-        val coarseBest = best ?: return null
-
-        // Fine sweep around the best coarse angle in 0.5-degree steps.
-        var fineAngle = coarseBest.angleDeg - 1.0
-        while (fineAngle <= coarseBest.angleDeg + 1.0) {
-            val res = traceRay(
-                bitmap, w, h, cx, cy, fineAngle,
-                startDistance, maxDistance, sampleStep,
-                objectBalls, ballRadius, table
-            )
-            if (res != null && res.score > best!!.score) {
-                best = res
-            }
-            fineAngle += 0.25
         }
 
         val winner = best ?: return null
