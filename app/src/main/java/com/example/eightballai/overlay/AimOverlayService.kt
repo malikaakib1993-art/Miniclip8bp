@@ -442,6 +442,13 @@ class AimOverlayService : Service() {
                 val target = recommendation.target
 
                 val mode = ShotModeSelection.current
+                // Draw shot paths as a ball-width corridor so nearby object balls
+                // visibly intersect the path when a collision is likely.
+                val cueRadiusPx = (
+                    detectedBalls.firstOrNull { it.kind == BallKind.CUE }?.radius
+                        ?: 0.0092f
+                    ) * frameW
+                val corridorWidthPx = (cueRadiusPx * 2f).coerceIn(20f, 56f)
                 val rail = table?.let { tb ->
                     val l = tb.corners.minOf { it.x }
                     val r = tb.corners.maxOf { it.x }
@@ -535,32 +542,32 @@ class AimOverlayService : Service() {
                 if (cue != null) {
                     when (mode) {
                         "Bank shot" -> {
-                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,8f)
+                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,corridorWidthPx)
                             val bankRail = bestRailForPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,rail)
-                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,bankRail,Color.GREEN,7f)
+                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,bankRail,Color.GREEN,corridorWidthPx)
                         }
                         "Kick shot", "Cushion shot" -> {
                             val kickRail = bestRailForPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail)
-                            drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,kickRail,Color.CYAN,5f)
-                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,7f)
+                            drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,kickRail,Color.CYAN,corridorWidthPx)
+                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,corridorWidthPx)
                         }
                         "Trick shot" -> {
-                            drawMultiRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,Color.CYAN,5f)
-                            drawMultiRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,Color.GREEN,4.5f)
+                            drawMultiRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,Color.CYAN,corridorWidthPx)
+                            drawMultiRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,Color.GREEN,corridorWidthPx)
                         }
                         "Kiss shot", "Combination shot" -> {
-                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,5f)
+                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,corridorWidthPx)
                             val secondary = recommendation.secondaryTarget
                             if (secondary != null) {
-                                line(canvas,mapX(target.x),mapY(target.y),mapX(secondary.x),mapY(secondary.y),Color.YELLOW,5f)
+                                line(canvas,mapX(target.x),mapY(target.y),mapX(secondary.x),mapY(secondary.y),Color.YELLOW,corridorWidthPx)
                                 val sx = recommendation.secondaryX ?: secondary.x
                                 val sy = recommendation.secondaryY ?: secondary.y
-                                line(canvas,mapX(sx),mapY(sy),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,5f)
+                                line(canvas,mapX(sx),mapY(sy),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,corridorWidthPx)
                             }
                         }
                         else -> {
-                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,5f)
-                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,4f)
+                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,corridorWidthPx)
+                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,corridorWidthPx)
                         }
                     }
                 }
