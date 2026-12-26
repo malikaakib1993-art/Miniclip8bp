@@ -44,11 +44,22 @@ object AutoShotAssistant {
         groupCleared: Boolean = false,
         table: TableGeometry? = null
     ): ShotRecommendation? {
-        val left = table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.left?.toDouble() ?: LEFT
-        val right = table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.right?.toDouble() ?: RIGHT
-        val top = table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.top?.toDouble() ?: TOP
-        val bottom = table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.bottom?.toDouble() ?: BOTTOM
-        val detectedPockets = table?.takeIf {
+        val perspectiveTable = table?.takeIf {
+            it.isDynamic && it.confidence >= 0.45f && it.corners.size == 4
+        }
+        val left = if (perspectiveTable != null) 0.0 else
+            table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.left?.toDouble() ?: LEFT
+        val right = if (perspectiveTable != null) 1.0 else
+            table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.right?.toDouble() ?: RIGHT
+        val top = if (perspectiveTable != null) 0.0 else
+            table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.top?.toDouble() ?: TOP
+        val bottom = if (perspectiveTable != null) 1.0 else
+            table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.bottom?.toDouble() ?: BOTTOM
+
+        val detectedPockets = perspectiveTable?.pockets?.mapNotNull { pocket ->
+            val point = perspectiveTable.toTablePoint(pocket.x, pocket.y) ?: return@mapNotNull null
+            Pocket(pocket.name, point.x.toDouble(), point.y.toDouble())
+        }?.takeIf { it.size >= 4 } ?: table?.takeIf {
             it.isDynamic && it.confidence >= 0.45f && it.pockets.size >= 4
         }?.pockets?.map {
             Pocket(it.name, it.x.toDouble(), it.y.toDouble())
@@ -56,8 +67,22 @@ object AutoShotAssistant {
             list.all { it.x in left..right && it.y in top..bottom }
         }
         val activePockets = detectedPockets ?: pockets
-        val cue = balls.firstOrNull { it.kind == "cue" } ?: return null
-        val objects = balls.filter { it.kind != "cue" }
+
+        val originalByAnalysisBall = mutableMapOf<Ball, Ball>()
+        val analysisBalls = balls.map { original ->
+            val mapped = perspectiveTable?.toTablePoint(original.x, original.y)
+            val analysis = if (mapped != null) {
+                original.copy(
+                    x = mapped.x,
+                    y = mapped.y,
+                    radius = (1.0 / 69.0).toFloat()
+                )
+            } else original
+            originalByAnalysisBall[analysis] = original
+            analysis
+        }
+        val cue = analysisBalls.firstOrNull { it.kind == "cue" } ?: return null
+        val objects = analysisBalls.filter { it.kind != "cue" }
         val targetBalls = when (playerGroup) {
             GroupSelection.SOLIDS -> {
                 val own = objects.filter { it.kind == "solid" }
@@ -152,12 +177,16 @@ object AutoShotAssistant {
 
                 candidates.add(
                     ShotRecommendation(
-                        target = target,
+                        target = originalByAnalysisBall[target] ?: target,
                         pocketName = pocket.name,
-                        pocketX = pocket.x.toFloat(),
-                        pocketY = pocket.y.toFloat(),
-                        ghostX = ghostX.toFloat(),
-                        ghostY = ghostY.toFloat(),
+                        pocketX = (perspectiveTable?.toScreenPoint(pocket.x.toFloat(), pocket.y.toFloat())?.x
+                            ?: pocket.x.toFloat()),
+                        pocketY = (perspectiveTable?.toScreenPoint(pocket.x.toFloat(), pocket.y.toFloat())?.y
+                            ?: pocket.y.toFloat()),
+                        ghostX = (perspectiveTable?.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())?.x
+                            ?: ghostX.toFloat()),
+                        ghostY = (perspectiveTable?.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())?.y
+                            ?: ghostY.toFloat()),
                         angleDegrees = Math.toDegrees(atan2(shotY, shotX)),
                         powerPercent = power,
                         score = score
