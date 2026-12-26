@@ -314,20 +314,40 @@ class AimOverlayService : Service() {
             val table = snapshot.table
 
             if (table != null && table.corners.size == 4) {
+                val tl = table.pockets.firstOrNull { it.name == "top_left" }
+                val tc = table.pockets.firstOrNull { it.name == "top_center" }
+                val tr = table.pockets.firstOrNull { it.name == "top_right" }
+                val bl = table.pockets.firstOrNull { it.name == "bottom_left" }
+                val bc = table.pockets.firstOrNull { it.name == "bottom_center" }
+                val br = table.pockets.firstOrNull { it.name == "bottom_right" }
+
                 tablePath.reset()
-                tablePath.moveTo(
-                    mapX(table.corners[0].x),
-                    mapY(table.corners[0].y)
-                )
+                // Draw only the six real cushion runs. Leaving the mouths open
+                // prevents a rectangular outline from crossing through pocket cuts.
+                if (tl != null && tc != null && tr != null &&
+                    bl != null && bc != null && br != null
+                ) {
+                    tablePath.moveTo(mapX(tl.x + tl.radius), mapY(table.top))
+                    tablePath.lineTo(mapX(tc.x - tc.radius), mapY(table.top))
+                    tablePath.moveTo(mapX(tc.x + tc.radius), mapY(table.top))
+                    tablePath.lineTo(mapX(tr.x - tr.radius), mapY(table.top))
 
-                for (i in 1 until 4) {
-                    tablePath.lineTo(
-                        mapX(table.corners[i].x),
-                        mapY(table.corners[i].y)
-                    )
+                    tablePath.moveTo(mapX(tl.x), mapY(tl.y + tl.radius))
+                    tablePath.lineTo(mapX(bl.x), mapY(bl.y - bl.radius))
+                    tablePath.moveTo(mapX(tr.x), mapY(tr.y + tr.radius))
+                    tablePath.lineTo(mapX(br.x), mapY(br.y - br.radius))
+
+                    tablePath.moveTo(mapX(bl.x + bl.radius), mapY(table.bottom))
+                    tablePath.lineTo(mapX(bc.x - bc.radius), mapY(table.bottom))
+                    tablePath.moveTo(mapX(bc.x + bc.radius), mapY(table.bottom))
+                    tablePath.lineTo(mapX(br.x - br.radius), mapY(table.bottom))
+                } else {
+                    tablePath.moveTo(mapX(table.corners[0].x), mapY(table.corners[0].y))
+                    for (i in 1 until 4) {
+                        tablePath.lineTo(mapX(table.corners[i].x), mapY(table.corners[i].y))
+                    }
+                    tablePath.close()
                 }
-
-                tablePath.close()
 
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 3f
@@ -345,12 +365,12 @@ class AimOverlayService : Service() {
                     val isCenter = pocket.name.endsWith("center")
                     val isLeft = pocket.name.endsWith("left")
                     val startAngle = when {
-                        isCenter && isTop -> 0f       // top middle mouth opens downward
-                        isCenter -> 180f              // bottom middle mouth opens upward
-                        isTop && isLeft -> 0f         // top-left opens toward table interior
-                        isTop -> 90f                  // top-right opens toward table interior
-                        isLeft -> 270f                // bottom-left opens toward table interior
-                        else -> 180f                  // bottom-right opens toward table interior
+                        isCenter && isTop -> 0f
+                        isCenter -> 180f
+                        isTop && isLeft -> 0f
+                        isTop -> 90f
+                        isLeft -> 270f
+                        else -> 180f
                     }
                     val sweepAngle = if (isCenter) 180f else 90f
 
@@ -358,8 +378,6 @@ class AimOverlayService : Service() {
                     paint.strokeWidth = 2.5f
                     paint.strokeCap = Paint.Cap.ROUND
                     paint.color = Color.argb(195, 0, 230, 118)
-                    // Draw the actual inward-facing curved pocket mouth, not a
-                    // complete circular marker or a filled wedge.
                     canvas.drawArc(bounds, startAngle, sweepAngle, false, paint)
                 }
             }
