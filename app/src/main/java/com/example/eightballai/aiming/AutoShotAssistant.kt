@@ -42,7 +42,8 @@ object AutoShotAssistant {
         balls: List<Ball>,
         playerGroup: String = GroupSelection.UNKNOWN,
         groupCleared: Boolean = false,
-        table: TableGeometry? = null
+        table: TableGeometry? = null,
+        shotMode: String = "Direct shot"
     ): ShotRecommendation? {
         val perspectiveTable = table?.takeIf {
             it.isDynamic && it.confidence >= 0.45f && it.corners.size == 4
@@ -107,18 +108,28 @@ object AutoShotAssistant {
                 val tx = target.x.toDouble()
                 val ty = target.y.toDouble()
 
-                val dx = pocket.x - tx
-                val dy = pocket.y - ty
-                val objectDistance = hypot(dx, dy)
+                val bounds = TableBounds(left, right, top, bottom)
+                val cueX = cue.x.toDouble()
+                val cueY = cue.y.toDouble()
+                val blockers = objects.filter { it !== target }
+                val normalizedMode = shotMode.lowercase()
 
-                if (objectDistance < 0.0001) continue
-
-                val ux = dx / objectDistance
-                val uy = dy / objectDistance
+                // Bank/Trick modes solve the object-ball cushion route independently.
+                val objectRoute = if (normalizedMode.contains("bank") || normalizedMode.contains("trick")) {
+                    ShotSolver.bestOneRailPath(tx, ty, pocket.x, pocket.y, bounds, 0.62f)
+                } else null
+                if ((normalizedMode.contains("bank") || normalizedMode.contains("trick")) && objectRoute == null) continue
+                val objectPath = objectRoute?.points ?: listOf(tx to ty, pocket.x to pocket.y)
+                val objectFirst = objectPath.getOrElse(1) { objectPath.last() }
+                val objectDx = objectFirst.first - tx
+                val objectDy = objectFirst.second - ty
+                val objectDirectionLength = hypot(objectDx, objectDy)
+                if (objectDirectionLength < 0.0001) continue
+                val ux = objectDx / objectDirectionLength
+                val uy = objectDy / objectDirectionLength
 
                 val ghostX = tx - ux * workingBallRadius * 2.0
                 val ghostY = ty - uy * workingBallRadius * 2.0
-
                 if (
                     ghostX < left + workingBallRadius ||
                     ghostX > right - workingBallRadius ||
@@ -126,70 +137,62 @@ object AutoShotAssistant {
                     ghostY > bottom - workingBallRadius
                 ) continue
 
-                val cueX = cue.x.toDouble()
-                val cueY = cue.y.toDouble()
+                // Kick/Cushion modes solve a cue-ball rail route to the ghost point.
+                val cueRoute = if (normalizedMode.contains("kick") || normalizedMode.contains("cushion")) {
+                    ShotSolver.bestOneRailPath(cueX, cueY, ghostX, ghostY, bounds, 0.58f)
+                } else null
+                if ((normalizedMode.contains("kick") || normalizedMode.contains("cushion")) && cueRoute == null) continue
+                val cuePath = cueRoute?.points ?: listOf(cueX to cueY, ghostX to ghostY)
 
-                val cueDistance = hypot(ghostX - cueX, ghostY - cueY)
-                if (cueDistance < 0.0001) continue
+                fun pathLength(points: List<Pair<Double, Double>>): Double =
+                    points.zipWithNext().sumOf { (a, b) -> hypot(b.first - a.first, b.second - a.second) }
 
-                val blockers = objects.filter { it !== target }
-
-                val cueBlocked = blockers.any { ball ->
-                    val combinedRadius = (
-                        cue.radius.coerceIn(0.004f, 0.025f) +
-                        ball.radius.coerceIn(0.004f, 0.025f)
-                    ).toDouble()
-                    val safetyMargin = 1.15 + (1f - ball.confidence.coerceIn(0f, 1f)) * 0.35
-                    distanceToSegment(
-                        ball.x.toDouble(), ball.y.toDouble(),
-                        cueX, cueY, ghostX, ghostY
-                    ) < combinedRadius * safetyMargin
+                fun blocked(
+                    points: List<Pair<Double, Double>>,
+                    movingRadius: Double
+                ): Boolean = blockers.any { ball ->
+                    val combinedRadius = movingRadius +
+                        ball.radius.coerceIn(0.004f, 0.025f).toDouble()
+                    val margin = 1.15 + (1f - ball.confidence.coerceIn(0f, 1f)) * 0.35
+                    points.zipWithNext().any { (a, b) ->
+                        distanceToSegment(ball.x.toDouble(), ball.y.toDouble(),
+                            a.first, a.second, b.first, b.second) < combinedRadius * margin
+                    }
                 }
 
-                if (cueBlocked) continue
+                if (blocked(cuePath, cue.radius.coerceIn(0.004f, 0.025f).toDouble())) continue
+                if (blocked(objectPath, target.radius.coerceIn(0.004f, 0.025f).toDouble())) continue
 
-                val objectBlocked = blockers.any { ball ->
-                    val combinedRadius = (
-                        target.radius.coerceIn(0.004f, 0.025f) +
-                        ball.radius.coerceIn(0.004f, 0.025f)
-                    ).toDouble()
-                    val safetyMargin = 1.15 + (1f - ball.confidence.coerceIn(0f, 1f)) * 0.35
-                    distanceToSegment(
-                        ball.x.toDouble(), ball.y.toDouble(),
-                        tx, ty, pocket.x, pocket.y
-                    ) < combinedRadius * safetyMargin
-                }
+                val cueFirst = cuePath.getOrElse(1) { cuePath.last() }
+                val shotX = cueFirst.first - cueX
+                val shotY = cueFirst.second - cueY
+                val shotLength = hypot(shotX, shotY).coerceAtLeast(0.0001)
+                val dot = (shotX * ux + shotY * uy) / shotLength
+                val cutAngle = Math.toDegrees(acos(dot.coerceIn(-1.0, 1.0)))
 
-                if (objectBlocked) continue
-
-                val shotX = ghostX - cueX
-                val shotY = ghostY - cueY
-
-                val dot = (shotX * ux + shotY * uy) / cueDistance
-
-                val cutAngle = Math.toDegrees(
-                    acos(dot.coerceIn(-1.0, 1.0))
-                )
-
+                val cueDistance = pathLength(cuePath)
+                val objectDistance = pathLength(objectPath)
                 val totalDistance = cueDistance + objectDistance
-                val score = cutAngle * 1.4 + totalDistance * 100.0
+                val modePenalty = when {
+                    normalizedMode.contains("bank") -> 9.0
+                    normalizedMode.contains("kick") || normalizedMode.contains("cushion") -> 11.0
+                    normalizedMode.contains("trick") -> 18.0
+                    else -> 0.0
+                }
+                val score = cutAngle * 1.4 + totalDistance * 100.0 + modePenalty
+                val power = (totalDistance * 240.0 + cutAngle * 0.45)
+                    .roundToInt().coerceIn(20, 85)
 
-                val power = (
-                    totalDistance * 240.0 + cutAngle * 0.45
-                ).roundToInt().coerceIn(20, 85)
-
+                val pocketScreen = perspectiveTable?.toScreenPoint(pocket.x.toFloat(), pocket.y.toFloat())
+                val ghostScreen = perspectiveTable?.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())
                 candidates.add(
                     ShotRecommendation(
                         target = originalByAnalysisBall[target] ?: target,
                         pocketName = pocket.name,
-                        pocketX = (perspectiveTable?.toScreenPoint(pocket.x.toFloat(), pocket.y.toFloat())?.x
-                            ?: pocket.x.toFloat()),
-                        pocketY = (perspectiveTable?.toScreenPoint(pocket.x.toFloat(), pocket.y.toFloat())?.y
-                            ?: pocket.y.toFloat()),
-                        ghostX = (perspectiveTable?.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())?.x
-                            ?: ghostX.toFloat()),
-                        ghostY = (perspectiveTable?.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())?.y
-                            ?: ghostY.toFloat()),
+                        pocketX = pocketScreen?.x ?: pocket.x.toFloat(),
+                        pocketY = pocketScreen?.y ?: pocket.y.toFloat(),
+                        ghostX = ghostScreen?.x ?: ghostX.toFloat(),
+                        ghostY = ghostScreen?.y ?: ghostY.toFloat(),
                         angleDegrees = Math.toDegrees(atan2(shotY, shotX)),
                         powerPercent = power,
                         score = score
