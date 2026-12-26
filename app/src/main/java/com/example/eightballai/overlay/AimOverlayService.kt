@@ -80,8 +80,8 @@ class AimOverlayService : Service() {
             y = prefs.getInt("button_y", 90).coerceAtLeast(0)
         }
         modeButton = Button(this).apply {
-            text = "SHOT: DIRECT"
             textSize = 11f
+            updateControlLabel()
             var downRawX = 0f
             var downRawY = 0f
             var startX = 0
@@ -132,10 +132,41 @@ class AimOverlayService : Service() {
                 modes.forEachIndexed { index, title ->
                     menu.menu.add(0, index, index, title)
                 }
+                menu.menu.add(1, 100, 100, "— PLAYER BALL GROUP —")
+                menu.menu.add(1, 101, 101, "Auto detect group")
+                menu.menu.add(1, 102, 102, "Solids (1–7)")
+                menu.menu.add(1, 103, 103, "Stripes (9–15)")
+                menu.menu.add(1, 104, 104, "Mark my group cleared")
+                menu.menu.add(1, 105, 105, "Reset group cleared")
                 menu.setOnMenuItemClickListener { item ->
-                    val selected = modes[item.itemId]
-                    modeButton?.text = "SHOT: " + selected.uppercase()
-                    ShotModeSelection.current = selected
+                    when (item.itemId) {
+                        in 0..6 -> {
+                            val selected = modes[item.itemId]
+                            ShotModeSelection.current = selected
+                            updateControlLabel()
+                        }
+                        100 -> return@setOnMenuItemClickListener true
+                        101 -> {
+                            GroupSelection.set(this@AimOverlayService, GroupSelection.UNKNOWN)
+                            updateControlLabel()
+                        }
+                        102 -> {
+                            GroupSelection.set(this@AimOverlayService, GroupSelection.SOLIDS)
+                            updateControlLabel()
+                        }
+                        103 -> {
+                            GroupSelection.set(this@AimOverlayService, GroupSelection.STRIPES)
+                            updateControlLabel()
+                        }
+                        104 -> {
+                            GroupSelection.setCleared(this@AimOverlayService, true)
+                            updateControlLabel()
+                        }
+                        105 -> {
+                            GroupSelection.setCleared(this@AimOverlayService, false)
+                            updateControlLabel()
+                        }
+                    }
                     guide?.invalidate()
                     true
                 }
@@ -143,6 +174,15 @@ class AimOverlayService : Service() {
             }
         }
         wm.addView(modeButton, buttonParams)
+    }
+
+    private fun updateControlLabel() {
+        val groupLabel = when (GroupSelection.get(this)) {
+            GroupSelection.SOLIDS -> "SOLIDS"
+            GroupSelection.STRIPES -> "STRIPES"
+            else -> "AUTO"
+        }
+        modeButton?.text = "SHOT: ${ShotModeSelection.current.uppercase()} • $groupLabel"
     }
 
     override fun onStartCommand(
