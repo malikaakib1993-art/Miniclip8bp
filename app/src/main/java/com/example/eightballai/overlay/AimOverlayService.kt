@@ -171,6 +171,11 @@ class AimOverlayService : Service() {
         private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val tablePath = Path()
         private val screenLoc = IntArray(2)
+        private var cachedRecommendation: com.example.eightballai.aiming.ShotRecommendation? = null
+        private var cachedSnapshotTimestamp = Long.MIN_VALUE
+        private var cachedMode = ""
+        private var cachedGroup = ""
+        private var cachedGroupCleared = false
 
         private fun line(
             canvas: Canvas,
@@ -370,7 +375,23 @@ class AimOverlayService : Service() {
                 )
             }
 
-            val recommendation = AutoShotAssistant.recommend(balls, GroupSelection.get(context), GroupSelection.isCleared(context), snapshot.table, ShotModeSelection.current)
+            val selectedMode = ShotModeSelection.current
+            val selectedGroup = GroupSelection.get(context)
+            val selectedGroupCleared = GroupSelection.isCleared(context)
+            if (cachedSnapshotTimestamp != snapshot.timestampMs ||
+                cachedMode != selectedMode ||
+                cachedGroup != selectedGroup ||
+                cachedGroupCleared != selectedGroupCleared
+            ) {
+                cachedRecommendation = AutoShotAssistant.recommend(
+                    balls, selectedGroup, selectedGroupCleared, snapshot.table, selectedMode
+                )
+                cachedSnapshotTimestamp = snapshot.timestampMs
+                cachedMode = selectedMode
+                cachedGroup = selectedGroup
+                cachedGroupCleared = selectedGroupCleared
+            }
+            val recommendation = cachedRecommendation
 
             if (recommendation != null) {
                 val cue = balls.firstOrNull { it.kind == "cue" }
