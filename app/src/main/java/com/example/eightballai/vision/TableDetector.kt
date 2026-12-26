@@ -178,23 +178,38 @@ object TableDetector {
 
             try {
                 val peri = Imgproc.arcLength(curve2f, true)
-                Imgproc.approxPolyDP(curve2f, approx, 0.02 * peri, true)
-
-                val approxPts = approx.toArray()
                 val minArea = Imgproc.minAreaRect(curve2f)
                 val rectPts = Array(4) { Point() }
                 minArea.points(rectPts)
+                var bestQuad: List<Point>? = null
+                var bestQuadScore = Double.NEGATIVE_INFINITY
 
-                if (approxPts.size == 4) {
-                    val ordered = orderCorners(approxPts.toList())
-                    val quadArea = abs(signedPolygonArea(ordered))
-                    if (quadArea > bestArea * 0.88 && quadArea < bbox.width * bbox.height * 1.15) {
-                        orderedCornersPx = ordered
-                        quadBonus = 0.15f
-                    } else {
-                        orderedCornersPx = orderCorners(rectPts.toList())
+                // Try several approximation tolerances: a single 2% epsilon often
+                // collapses a perspective trapezoid into an invalid polygon.
+                for (epsilon in listOf(0.008, 0.012, 0.016, 0.022, 0.030)) {
+                    Imgproc.approxPolyDP(curve2f, approx, epsilon * peri, true)
+                    val pts = approx.toArray()
+                    if (pts.size != 4) continue
+                    val ordered = orderCorners(pts.toList())
+                    val area = abs(signedPolygonArea(ordered))
+                    val areaRatio = area / bestArea.coerceAtLeast(1.0)
+                    if (areaRatio !in 0.78..1.18) continue
+                    val polygon = MatOfPoint(*ordered.toTypedArray())
+                    val convex = try { Imgproc.isContourConvex(polygon) } finally { polygon.release() }
+                    if (!convex) continue
+                    val score = 1.0 - abs(1.0 - areaRatio)
+                    if (score > bestQuadScore) {
+                        bestQuadScore = score
+                        bestQuad = ordered
                     }
+                }
+
+                if (bestQuad != null) {
+                    orderedCornersPx = bestQuad!!
+                    quadBonus = 0.15f
                 } else {
+                    // Fallback is explicitly low confidence; never pretend this
+                    // rectangle is a true perspective quadrilateral.
                     orderedCornersPx = orderCorners(rectPts.toList())
                 }
             } finally {
@@ -216,10 +231,12 @@ object TableDetector {
                 Point2D((it.x / workW).toFloat().coerceIn(0f, 1f), (it.y / workH).toFloat().coerceIn(0f, 1f))
             }
 
-            val left = (bbox.x.toFloat() / workW).coerceIn(0f, 1f)
-            val top = (bbox.y.toFloat() / workH).coerceIn(0f, 1f)
-            val right = ((bbox.x + bbox.width).toFloat() / workW).coerceIn(left + 0.05f, 1f)
-            val bottom = ((bbox.y + bbox.height).toFloat() / workH).coerceIn(top + 0.05f, 1f)
+            // Derive the playable bounds from the selected four corners, not
+            // the axis-aligned contour box (which shifts on tilted tables).
+            val left = normCorners.minOf { it.x }.coerceIn(0f, 1f)
+            val top = normCorners.minOf { it.y }.coerceIn(0f, 1f)
+            val right = normCorners.maxOf { it.x }.coerceIn(left + 0.05f, 1f)
+            val bottom = normCorners.maxOf { it.y }.coerceIn(top + 0.05f, 1f)
             val aspectRatio = (right - left) * fullW / (((bottom - top) * fullH).coerceAtLeast(1f))
 
             // 6. Locate all 6 pockets relative to the detected corners and refine with dark-hole centroids.
