@@ -427,8 +427,16 @@ class AimOverlayService : Service() {
                 cachedGroup != selectedGroup ||
                 cachedGroupCleared != selectedGroupCleared
             ) {
+                val manualTarget = aimLine?.let { ray ->
+                    AutoShotAssistant.findTargetAlongAimLine(
+                        balls,
+                        ray.startX, ray.startY, ray.endX, ray.endY,
+                        frameW, frameH
+                    )
+                }
                 cachedRecommendation = AutoShotAssistant.recommend(
-                    balls, selectedGroup, selectedGroupCleared, snapshot.table, selectedMode
+                    balls, selectedGroup, selectedGroupCleared, snapshot.table, selectedMode,
+                    preferredTarget = manualTarget
                 )
                 cachedSnapshotTimestamp = snapshot.timestampMs
                 cachedMode = selectedMode
