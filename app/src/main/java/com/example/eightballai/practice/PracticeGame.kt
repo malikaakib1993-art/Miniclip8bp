@@ -4,6 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Everything on the practice table. A ViewModel, so turning the phone does not reset the game. */
 class PracticeGame : ViewModel() {
@@ -26,6 +32,32 @@ class PracticeGame : ViewModel() {
     var showPaths by mutableStateOf(true)
 
     private var shot: Simulation? = null
+    private var calculation: Job? = null
+    var calculating by mutableStateOf(false)
+        private set
+
+    private fun cancelCalculation() {
+        calculation?.cancel()
+        calculation = null
+        calculating = false
+    }
+
+    private fun <T> calculate(work: () -> T, apply: (T) -> Unit) {
+        cancelCalculation()
+        calculating = true
+        message = "Calculating shot..."
+        calculation = viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.Default) { work() }
+                if (isActive && !moving) apply(result)
+            } finally {
+                if (isActive) {
+                    calculating = false
+                    calculation = null
+                }
+            }
+        }
+    }
 
     enum class Mode(val label: String) { AIM("Aim Guide"), BOT("Practice Bot"), PRESETS("Shot Types") }
 
@@ -60,26 +92,37 @@ class PracticeGame : ViewModel() {
         message = "New rack. Good luck!"
     }
 
-    fun usePreset(preset: ShotPreset) = whenStill {
-        val solved = preset.solve() ?: return@whenStill
-        applyLayout(preset.balls, solved, preset.power)
-        message = "${preset.label} is set up. Press Shoot."
+    fun usePreset(preset: ShotPreset) {
+        if (moving) return
+        calculate({ preset.solve() }) { solved ->
+            if (solved == null) {
+                message = "No valid shot found for this preset."
+            } else {
+                applyLayout(preset.balls, solved, preset.power)
+                message = "${preset.label} is set up. Press Shoot."
+            }
+        }
     }
 
-    fun letBotAim() = whenStill {
-        val planned = PracticeBot.chooseShot(balls, difficulty)
-        if (planned == null) {
-            message = "No balls left. Reset the table."
-        } else {
-            angle = planned.angle
-            power = planned.power
-            refresh()
-            message = if (planned.target == null) "Bot: no clear pot, so hit the nearest ball hard."
-            else "Bot: go for ball ${planned.target}. Press Shoot."
+    fun letBotAim() {
+        if (moving) return
+        val layout = balls.toList()
+        val level = difficulty
+        calculate({ PracticeBot.chooseShot(layout, level) }) { planned ->
+            if (planned == null) {
+                message = "No balls left. Reset the table."
+            } else {
+                angle = planned.angle
+                power = planned.power
+                refresh()
+                message = if (planned.target == null) "Bot: no clear pot, so hit the nearest ball hard."
+                else "Bot: go for ball ${planned.target}. Press Shoot."
+            }
         }
     }
 
     fun applyLayout(layout: List<PoolBall>, newAngle: Double, newPower: Double) {
+        cancelCalculation()
         shot = null
         moving = false
         balls = layout
@@ -137,7 +180,10 @@ class PracticeGame : ViewModel() {
     }
 
     private inline fun whenStill(block: () -> Unit) {
-        if (!moving) block()
+        if (!moving) {
+            cancelCalculation()
+            block()
+        }
     }
 
     companion object {
