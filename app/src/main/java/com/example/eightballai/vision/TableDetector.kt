@@ -180,56 +180,18 @@ object TableDetector {
             val contour = bestContour ?: return handleMiss()
             val bbox = bestRect ?: return handleMiss()
 
-            // 3. Fit oriented rectangle / perspective quad.
-            val curve2f = MatOfPoint2f(*contour.toArray())
-            val approx = MatOfPoint2f()
-            val orderedCornersPx: List<Point>
-            var quadBonus = 0f
-
-            try {
-                val peri = Imgproc.arcLength(curve2f, true)
-                val minArea = Imgproc.minAreaRect(curve2f)
-                val rectPts = Array(4) { Point() }
-                minArea.points(rectPts)
-                var bestQuad: List<Point>? = null
-                var bestQuadScore = Double.NEGATIVE_INFINITY
-
-                // Try several approximation tolerances: a single 2% epsilon often
-                // collapses a perspective trapezoid into an invalid polygon.
-                for (epsilon in listOf(0.008, 0.012, 0.016, 0.022, 0.030)) {
-                    Imgproc.approxPolyDP(curve2f, approx, epsilon * peri, true)
-                    val pts = approx.toArray()
-                    if (pts.size != 4) continue
-                    val ordered = orderCorners(pts.toList())
-                    val area = abs(signedPolygonArea(ordered))
-                    val areaRatio = area / bestArea.coerceAtLeast(1.0)
-                    if (areaRatio !in 0.78..1.18) continue
-                    val polygon = MatOfPoint(*ordered.toTypedArray())
-                    val convex = try { Imgproc.isContourConvex(polygon) } finally { polygon.release() }
-                    if (!convex) continue
-                    val score = 1.0 - abs(1.0 - areaRatio)
-                    if (score > bestQuadScore) {
-                        bestQuadScore = score
-                        bestQuad = ordered
-                    }
-                }
-
-                if (bestQuad == null) {
-                    // A rotated bounding rectangle is not the table perspective.
-                    // Reject this frame instead of publishing incorrect geometry.
-                    return handleMiss()
-                }
-                orderedCornersPx = bestQuad
-                quadBonus = 0.15f
-            } finally {
-                curve2f.release()
-                approx.release()
-            }
-
-            val topEdge = orderedCornersPx[1] to orderedCornersPx[0]
-            val orientationDeg = Math.toDegrees(
-                atan2(topEdge.first.y - topEdge.second.y, topEdge.first.x - topEdge.second.x)
-            ).toFloat()
+            // 3. MiniClip renders the table as a front-facing, axis-aligned board.
+            // The felt contour is interrupted by pocket cut-outs and ball shadows, so
+            // fitting a free perspective quad can tilt one side even when the table
+            // itself is level. Use the selected felt contour's bounds for a stable
+            // rectangular calibration; pocket centers are refined independently below.
+            val orderedCornersPx = listOf(
+                Point(bbox.x.toDouble(), bbox.y.toDouble()),
+                Point((bbox.x + bbox.width).toDouble(), bbox.y.toDouble()),
+                Point((bbox.x + bbox.width).toDouble(), (bbox.y + bbox.height).toDouble()),
+                Point(bbox.x.toDouble(), (bbox.y + bbox.height).toDouble())
+            )
+            val orientationDeg = 0f
 
             // 4. Score cushion edge sharpness using Canny edges along the bounding box sides.
             Imgproc.Canny(gray, edges, 45.0, 130.0)
