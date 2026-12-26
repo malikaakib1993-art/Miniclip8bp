@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - feature/complete-shot-assistant
 
 jobs:
   build:
