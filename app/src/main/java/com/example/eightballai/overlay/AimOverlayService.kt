@@ -498,8 +498,8 @@ class AimOverlayService : Service() {
                     paint
                 )
 
-                // Estimate cue-ball leave direction after impact in rectified table space.
-                // This is a geometric guide, not a calibrated prediction of in-game spin/physics.
+                // Estimate the cue-ball tangent direction after an idealized ball collision in rectified table space.
+                // This ignores spin, speed loss, and MiniClip-specific physics.
                 if (cue != null && table != null && table.corners.size == 4) {
                     val cueLocal = table.toTablePoint(cue.x, cue.y)
                     val ghostLocal = table.toTablePoint(recommendation.ghostX, recommendation.ghostY)
@@ -509,8 +509,8 @@ class AimOverlayService : Service() {
                         val inX = ghostLocal.x - cueLocal.x
                         val inY = ghostLocal.y - cueLocal.y
                         val inLen = kotlin.math.hypot(inX.toDouble(), inY.toDouble()).toFloat().coerceAtLeast(1e-5f)
-                        val outX = pocketLocal.x - targetLocal.x
-                        val outY = pocketLocal.y - targetLocal.y
+                        val outX = targetLocal.x - ghostLocal.x
+                        val outY = targetLocal.y - ghostLocal.y
                         val outLen = kotlin.math.hypot(outX.toDouble(), outY.toDouble()).toFloat().coerceAtLeast(1e-5f)
                         val ix = inX / inLen
                         val iy = inY / inLen
