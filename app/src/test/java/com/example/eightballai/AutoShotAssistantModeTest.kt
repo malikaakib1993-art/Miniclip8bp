@@ -9,7 +9,8 @@ class AutoShotAssistantModeTest {
 
     private val sampleBalls = listOf(
         Ball(0.50f, 0.50f, "cue"),
-        Ball(0.70f, 0.50f, "solid")
+        Ball(0.70f, 0.50f, "solid"),
+        Ball(0.78f, 0.42f, "solid")
     )
 
     @Test
@@ -38,4 +39,24 @@ class AutoShotAssistantModeTest {
         )
         assertNotNull("Direct mode should retain direct-pot search", recommendation)
     }
+    @Test
+    fun combinationModeSearchesTwoBallCollision() {
+        val recommendation = AutoShotAssistant.recommend(
+            sampleBalls,
+            shotMode = "Combination shot"
+        )
+        assertNotNull("Expected a two-object combination candidate", recommendation)
+        assertNotNull(recommendation!!.secondaryTarget)
+    }
+
+    @Test
+    fun kissModeSearchesTwoBallCollision() {
+        val recommendation = AutoShotAssistant.recommend(
+            sampleBalls,
+            shotMode = "Kiss shot"
+        )
+        assertNotNull("Expected a two-object kiss candidate", recommendation)
+        assertNotNull(recommendation!!.secondaryTarget)
+    }
+
 }
