@@ -517,11 +517,11 @@ object BoardDetector {
         // The in-game cue ball can contain a small logo/shadow and anti-aliased
         // edges. A strict 72% pure-white threshold was dropping it entirely.
         // Keep a conservative color/black limit so striped balls are not promoted.
-        val isCueCandidate = a.whiteFrac >= 0.60f &&
-            a.colorFrac <= 0.22f && a.blackFrac <= 0.18f &&
-            a.innerFeltFrac <= 0.18f
-        val cueScore = a.whiteFrac * 1.45f - a.colorFrac * 1.55f -
-            a.blackFrac * 0.75f - a.feltFrac * 0.9f + edgeScore * 0.30f
+        val isCueCandidate = a.whiteFrac >= 0.54f &&
+            a.colorFrac <= 0.30f && a.blackFrac <= 0.24f &&
+            a.innerFeltFrac <= 0.30f
+        val cueScore = a.whiteFrac * 1.55f - a.colorFrac * 1.65f -
+            a.blackFrac * 0.90f - a.feltFrac * 1.0f + edgeScore * 0.35f
 
         val isEightCandidate = a.blackFrac >= 0.42f && a.colorFrac <= 0.24f
         val eightScore = a.blackFrac * 1.3f - a.colorFrac * 0.9f + edgeScore * 0.25f
