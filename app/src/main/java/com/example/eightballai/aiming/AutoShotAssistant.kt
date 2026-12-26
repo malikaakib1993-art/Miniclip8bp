@@ -67,6 +67,7 @@ object AutoShotAssistant {
             list.all { it.x in left..right && it.y in top..bottom }
         }
         val activePockets = detectedPockets ?: pockets
+        val workingBallRadius = if (perspectiveTable != null) 1.0 / 69.0 else BALL_RADIUS
 
         val originalByAnalysisBall = mutableMapOf<Ball, Ball>()
         val analysisBalls = balls.map { original ->
@@ -113,14 +114,14 @@ object AutoShotAssistant {
                 val ux = dx / objectDistance
                 val uy = dy / objectDistance
 
-                val ghostX = tx - ux * BALL_RADIUS * 2.0
-                val ghostY = ty - uy * BALL_RADIUS * 2.0
+                val ghostX = tx - ux * workingBallRadius * 2.0
+                val ghostY = ty - uy * workingBallRadius * 2.0
 
                 if (
-                    ghostX < left + BALL_RADIUS ||
-                    ghostX > right - BALL_RADIUS ||
-                    ghostY < top + BALL_RADIUS ||
-                    ghostY > bottom - BALL_RADIUS
+                    ghostX < left + workingBallRadius ||
+                    ghostX > right - workingBallRadius ||
+                    ghostY < top + workingBallRadius ||
+                    ghostY > bottom - workingBallRadius
                 ) continue
 
                 val cueX = cue.x.toDouble()
