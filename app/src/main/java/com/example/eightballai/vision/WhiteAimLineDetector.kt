@@ -3,10 +3,16 @@ package com.example.eightballai.vision
 import android.graphics.Bitmap
 import android.graphics.Color
 import com.example.eightballai.aiming.Ball
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.atan2
 
+/**
+ * Detects the visible in-game white aiming guide from the cue ball toward the
+ * object ball the player is actually aiming at. Candidate directions are derived
+ * from detected ball centers instead of sweeping the entire screen.
+ */
 object WhiteAimLineDetector {
 
     data class AimLine(
@@ -19,70 +25,67 @@ object WhiteAimLineDetector {
     private data class RayResult(
         val angleDeg: Double,
         val endDistance: Float,
-        val whiteCount: Int,
-        val longestRun: Int,
-        val score: Float,
-        val targetDistance: Float
+        val targetDistance: Float,
+        val score: Float
     )
 
     fun detect(bitmap: Bitmap, balls: List<Ball>, table: TableGeometry? = null): AimLine? {
         if (bitmap.isRecycled) return null
-
         val cue = balls.firstOrNull { it.kind == "cue" } ?: return null
 
         val w = bitmap.width
         val h = bitmap.height
-        if (w < h) return null
+        if (w < h || w <= 0 || h <= 0) return null
 
         val cx = cue.x * w
         val cy = cue.y * h
-
-        val ballRadius = (w * 0.0085f).coerceIn(10f, 28f)
-        val cueRadius = (cue.radius * w).coerceIn(ballRadius * 0.65f, ballRadius * 1.5f)
-        val startDistance = cueRadius * 1.15f
-        val maxDistance = w * 0.48f
-        val sampleStep = 1.5f
-
+        val cueRadius = (cue.radius * w).coerceIn(8f, 28f)
+        val startDistance = cueRadius * 1.05f
         val objectBalls = balls.filter { it.kind != "cue" }
+        if (objectBalls.isEmpty()) return null
 
         var best: RayResult? = null
+        // A small fan accommodates ball-center localization error without the
+        // expensive 360-degree scan that previously missed the user's thin guide.
+        val offsets = floatArrayOf(-1.5f, -1f, -0.5f, 0f, 0.5f, 1f, 1.5f)
 
-        // Test rays aimed at detected object-ball centers first. The game guide
-        // often ends at the contact ring instead of crossing the ball center,
-        // so sample a narrow angular fan around each candidate target.
-        for (targetBall in objectBalls) {
-            val dx = targetBall.x * w - cx
-            val dy = targetBall.y * h - cy
-            val centerAngle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
-            var offset = -4.0
-            while (offset <= 4.001) {
-                val res = traceRay(
-                    bitmap, w, h, cx, cy, centerAngle + offset,
-                    startDistance, maxDistance, sampleStep,
-                    objectBalls, ballRadius, table
-                )
-                if (res != null && (best == null || res.score > best.score)) {
-                    best = res
-                }
-                offset += 0.25
+        for (target in objectBalls) {
+            val dx = target.x * w - cx
+            val dy = target.y * h - cy
+            val targetDistance = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+            val targetRadius = (target.radius * w).coerceIn(cueRadius * 0.65f, cueRadius * 1.7f)
+            if (targetDistance < startDistance + targetRadius * 0.8f) continue
+
+            val baseAngle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
+            for (offset in offsets) {
+                val angle = baseAngle + offset
+                val candidate = traceToTarget(
+                    bitmap = bitmap,
+                    w = w,
+                    h = h,
+                    cx = cx,
+                    cy = cy,
+                    angleDeg = angle,
+                    startDistance = startDistance,
+                    targetDistance = targetDistance,
+                    targetRadius = targetRadius,
+                    objectBalls = objectBalls,
+                    table = table
+                ) ?: continue
+
+                if (best == null || candidate.score > best.score) best = candidate
             }
         }
 
         val winner = best ?: return null
         val rad = Math.toRadians(winner.angleDeg)
-        val visibleEndDistance = maxOf(winner.endDistance, winner.targetDistance)
-        val endX = (cx + cos(rad) * visibleEndDistance).toFloat().coerceIn(0f, (w - 1).toFloat())
-        val endY = (cy + sin(rad) * visibleEndDistance).toFloat().coerceIn(0f, (h - 1).toFloat())
+        val endX = (cx + cos(rad) * winner.targetDistance).toFloat().coerceIn(0f, (w - 1).toFloat())
+        val endY = (cy + sin(rad) * winner.targetDistance).toFloat().coerceIn(0f, (h - 1).toFloat())
 
-        return AimLine(
-            cx / w,
-            cy / h,
-            endX / w,
-            endY / h
-        )
+        return AimLine(cx / w, cy / h, endX / w, endY / h)
     }
 
-    private fun traceRay(
+    private fun traceToTarget(
         bitmap: Bitmap,
         w: Int,
         h: Int,
@@ -90,107 +93,84 @@ object WhiteAimLineDetector {
         cy: Float,
         angleDeg: Double,
         startDistance: Float,
-        maxDistance: Float,
-        sampleStep: Float,
+        targetDistance: Float,
+        targetRadius: Float,
         objectBalls: List<Ball>,
-        ballRadius: Float,
         table: TableGeometry?
     ): RayResult? {
         val rad = Math.toRadians(angleDeg)
         val ux = cos(rad).toFloat()
         val uy = sin(rad).toFloat()
-        // Perpendicular unit vector for thin anti-aliased lines.
-        val pxNorm = -uy
-        val pyNorm = ux
+        val px = -uy
+        val py = ux
+        val targetEnd = targetDistance - targetRadius * 0.35f
+        if (targetEnd <= startDistance + 5f) return null
 
-        val ballSkipSq = ballRadius * ballRadius * 1.6f
-        // The aiming guide must begin immediately outside the cue ball.
-        // Large lead-in gaps let unrelated white UI/reticle marks win the 360° sweep.
-        val maxLeadInMisses = 8
-        val maxGapMisses = 12
-
-        var started = false
+        var distance = startDistance
         var whiteCount = 0
         var currentRun = 0
         var longestRun = 0
-        var gapCount = 0
-        var leadInMisses = 0
         var lastWhiteDistance = 0f
+        var misses = 0
+        val sampleStep = 2f
 
-        var distance = startDistance
-        while (distance <= maxDistance) {
+        while (distance <= targetEnd) {
             val sx = cx + ux * distance
             val sy = cy + uy * distance
             val ix = sx.toInt()
             val iy = sy.toInt()
-
             if (ix !in 1 until (w - 1) || iy !in 1 until (h - 1)) break
-            if (table != null && (sx / w < table.left || sx / w > table.right || sy / h < table.top || sy / h > table.bottom)) break
 
-            // Skip pixels inside detected object balls without breaking the segment.
+            if (table != null &&
+                (sx / w < table.left || sx / w > table.right ||
+                 sy / h < table.top || sy / h > table.bottom)
+            ) break
+
+            // Ignore pixels inside any detected object ball; the guide normally
+            // ends at the target's contact ring, before the ball itself.
             val insideBall = objectBalls.any { ball ->
-                val dx = sx - ball.x * w
-                val dy = sy - ball.y * h
-                dx * dx + dy * dy < ballSkipSq
+                val bx = sx - ball.x * w
+                val by = sy - ball.y * h
+                val radius = (ball.radius * w).coerceIn(targetRadius * 0.65f, targetRadius * 1.7f)
+                bx * bx + by * by < radius * radius * 0.72f
             }
 
-            if (!insideBall) {
-                val isWhite = isWhiteAt(bitmap, ix, iy) ||
-                    isWhiteAt(bitmap, (sx + pxNorm * 2.0f).toInt().coerceIn(0, w - 1), (sy + pyNorm * 2.0f).toInt().coerceIn(0, h - 1)) ||
-                    isWhiteAt(bitmap, (sx - pxNorm * 2.0f).toInt().coerceIn(0, w - 1), (sy - pyNorm * 2.0f).toInt().coerceIn(0, h - 1)) ||
-                    isWhiteAt(bitmap, (sx + pxNorm * 3.5f).toInt().coerceIn(0, w - 1), (sy + pyNorm * 3.5f).toInt().coerceIn(0, h - 1)) ||
-                    isWhiteAt(bitmap, (sx - pxNorm * 3.5f).toInt().coerceIn(0, w - 1), (sy - pyNorm * 3.5f).toInt().coerceIn(0, h - 1))
+            val isWhite = !insideBall && (
+                isWhiteAt(bitmap, ix, iy) ||
+                isWhiteAt(bitmap, (sx + px * 2.2f).toInt().coerceIn(0, w - 1), (sy + py * 2.2f).toInt().coerceIn(0, h - 1)) ||
+                isWhiteAt(bitmap, (sx - px * 2.2f).toInt().coerceIn(0, w - 1), (sy - py * 2.2f).toInt().coerceIn(0, h - 1))
+            )
 
-                if (isWhite) {
-                    started = true
-                    gapCount = 0
-                    whiteCount++
-                    currentRun++
-                    if (currentRun > longestRun) longestRun = currentRun
-                    lastWhiteDistance = distance
-                } else {
-                    currentRun = 0
-                    if (started) {
-                        gapCount++
-                        if (gapCount > maxGapMisses) break
-                    } else {
-                        leadInMisses++
-                        if (leadInMisses > maxLeadInMisses) break
-                    }
-                }
+            if (isWhite) {
+                whiteCount++
+                currentRun++
+                longestRun = maxOf(longestRun, currentRun)
+                lastWhiteDistance = distance
+                misses = 0
+            } else {
+                currentRun = 0
+                misses++
+                // Permit small gaps from anti-aliasing and the aiming reticle,
+                // but reject isolated white UI marks.
+                if (whiteCount > 0 && misses > 9) break
             }
 
             distance += sampleStep
         }
 
-        if (!started || whiteCount < 4 || longestRun < 2) return null
-        if (lastWhiteDistance < startDistance + ballRadius * 0.8f) return null
+        if (whiteCount < 3 || longestRun < 2) return null
+        if (lastWhiteDistance < startDistance + 5f) return null
 
-        // Only accept a white ray that geometrically reaches a detected object ball.
-        // This prevents unrelated UI marks and the aiming reticle from becoming a target.
-        val target = objectBalls.mapNotNull { ball ->
-            val bx = ball.x * w - cx
-            val by = ball.y * h - cy
-            val along = bx * ux + by * uy
-            if (along < startDistance || along > lastWhiteDistance + ballRadius * 5.0f) return@mapNotNull null
-            val perpendicular = kotlin.math.abs(bx * uy - by * ux)
-            val targetRadius = (ball.radius * w).coerceIn(ballRadius * 0.65f, ballRadius * 1.8f)
-            if (perpendicular > targetRadius * 1.8f) return@mapNotNull null
-            Triple(ball, along, perpendicular)
-        }.minByOrNull { it.second } ?: return null
+        // The candidate must point close enough to the intended ball center.
+        val bx = targetDistance * ux
+        val by = targetDistance * uy
+        val targetDx = bx - (targetDistance * cos(rad).toFloat())
+        val targetDy = by - (targetDistance * sin(rad).toFloat())
+        if (abs(targetDx) + abs(targetDy) > targetRadius * 0.2f) return null
 
-        val targetDistance = target.second
-        val targetOffset = target.third
-        val score = whiteCount + longestRun * 2.0f + lastWhiteDistance * 0.025f -
-            targetOffset * 0.8f - targetDistance * 0.006f
-        return RayResult(
-            angleDeg = angleDeg,
-            endDistance = lastWhiteDistance,
-            whiteCount = whiteCount,
-            longestRun = longestRun,
-            score = score,
-            targetDistance = targetDistance
-        )
+        val score = whiteCount * 2.0f + longestRun * 3.0f +
+            lastWhiteDistance * 0.01f - abs(angleDeg) * 0.0001f
+        return RayResult(angleDeg, lastWhiteDistance, targetDistance, score)
     }
 
     private fun isWhiteAt(bitmap: Bitmap, x: Int, y: Int): Boolean {
@@ -200,6 +180,6 @@ object WhiteAimLineDetector {
         val b = Color.blue(color)
         val brightness = (r + g + b) / 3
         val spread = maxOf(r, g, b) - minOf(r, g, b)
-        return brightness > 142 && spread < 92
+        return brightness > 145 && spread < 105
     }
 }
