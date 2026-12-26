@@ -272,8 +272,10 @@ class AimOverlayService : Service() {
                 tablePath.close()
 
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 3f
-                paint.color = Color.argb(170, 87, 214, 160)
+                paint.strokeWidth = 6f
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeJoin = Paint.Join.ROUND
+                paint.color = Color.argb(220, 87, 214, 160)
                 canvas.drawPath(tablePath, paint)
 
                 for (pocket in table.pockets) {
