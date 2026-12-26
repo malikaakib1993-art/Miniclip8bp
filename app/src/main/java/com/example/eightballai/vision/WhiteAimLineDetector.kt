@@ -47,8 +47,6 @@ object WhiteAimLineDetector {
         var best: RayResult? = null
         // A small fan accommodates ball-center localization error without the
         // expensive 360-degree scan that previously missed the user's thin guide.
-        val offsets = FloatArray(25) { it * 1f - 12f }
-
         for (target in objectBalls) {
             val dx = target.x * w - cx
             val dy = target.y * h - cy
@@ -57,8 +55,14 @@ object WhiteAimLineDetector {
             if (targetDistance < startDistance + targetRadius * 0.8f) continue
 
             val baseAngle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
-            for (offset in offsets) {
-                val angle = baseAngle + offset
+            // Search only the angular width that can physically intersect this ball.
+            // Nearby targets get a wider fan; distant targets need less angular work.
+            val maxOffset = Math.toDegrees(
+                kotlin.math.asin((targetRadius * 1.7f / targetDistance).coerceIn(0.025f, 0.22f).toDouble())
+            ).toFloat().coerceIn(1.5f, 12f)
+            val offsetSteps = maxOffset.toInt().coerceAtLeast(2)
+            for (step in -offsetSteps..offsetSteps) {
+                val angle = baseAngle + step.toFloat()
                 val candidate = traceToTarget(
                     bitmap = bitmap,
                     w = w,
