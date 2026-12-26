@@ -93,13 +93,13 @@ class PracticeGame : ViewModel() {
         message = if (match != null) "New game. Player 1 breaks." else "New rack. Good luck!"
     }
 
-    /** Sets up the saved position, aimed at the 5 near the top middle pocket. Use it again to retry a shot. */
-    fun loadSavedPosition() {
+    /** Sets up a saved table. Use it again to retry a shot. */
+    fun loadSavedPosition(position: SavedPosition) {
         if (moving || searching || mode == Mode.MATCH) return
-        val cue = SavedPosition.balls.first { it.id == CUE_ID }
-        val five = SavedPosition.balls.first { it.id == 5 }
-        applyLayout(SavedPosition.balls, degrees(five.x - cue.x, five.y - cue.y), 0.4)
-        message = "Saved position is set up."
+        val cue = position.balls.first { it.id == CUE_ID }
+        val target = position.balls.first { it.id == position.target }
+        applyLayout(position.balls, degrees(target.x - cue.x, target.y - cue.y), 0.4)
+        message = "${position.label} is set up."
     }
 
     /** Sets up a table made for [type], already aimed. */

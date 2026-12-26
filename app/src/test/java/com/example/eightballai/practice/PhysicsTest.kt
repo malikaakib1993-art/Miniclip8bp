@@ -131,20 +131,22 @@ class PhysicsTest {
     }
 
     @Test
-    fun savedPositionIsLegalAndCanBeRetried() {
+    fun savedPositionsAreLegalAndCanBeRetried() {
         val r = PoolTable.BALL_RADIUS
-        for (b in SavedPosition.balls) {
-            assertTrue("ball ${b.id}", PoolTable.isFree(b.x, b.y, SavedPosition.balls - b))
-            assertTrue("ball ${b.id}", b.x in r..PoolTable.WIDTH - r && b.y in r..PoolTable.HEIGHT - r)
+        for (position in SavedPosition.entries) {
+            for (b in position.balls) {
+                val name = "${position.label} ball ${b.id}"
+                assertTrue(name, PoolTable.isFree(b.x, b.y, position.balls - b))
+                assertTrue(name, b.x in r..PoolTable.WIDTH - r && b.y in r..PoolTable.HEIGHT - r)
+            }
+            val game = PracticeGame()
+            game.loadSavedPosition(position)
+            assertEquals(position.target, game.prediction.hitBall)
+            game.shoot()
+            var frames = 0
+            while (game.moving && frames++ < 5000) game.advance(0.016)
+            game.loadSavedPosition(position)
+            assertEquals(position.balls, game.balls)
         }
-        val game = PracticeGame()
-        game.loadSavedPosition()
-        assertEquals(5, game.prediction.hitBall)
-        assertTrue("${game.prediction.potted}", 5 in game.prediction.potted)
-        game.shoot()
-        var frames = 0
-        while (game.moving && frames++ < 5000) game.advance(0.016)
-        game.loadSavedPosition()
-        assertEquals(SavedPosition.balls, game.balls)
     }
 }

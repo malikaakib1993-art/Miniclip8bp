@@ -112,8 +112,13 @@ private fun Controls(game: PracticeGame, modifier: Modifier) {
             OutlinedButton(onClick = game::reset, enabled = !game.searching) { Text("Reset table") }
         }
         if (game.mode != PracticeGame.Mode.MATCH) {
-            OutlinedButton(onClick = game::loadSavedPosition, enabled = !game.moving && !game.searching) {
-                Text("Load saved position")
+            ScrollingRow {
+                SavedPosition.entries.forEach { position ->
+                    OutlinedButton(
+                        onClick = { game.loadSavedPosition(position) },
+                        enabled = !game.moving && !game.searching,
+                    ) { Text(position.label) }
+                }
             }
         }
         PracticeGame.Mode.entries.chunked(2).forEach { pair ->

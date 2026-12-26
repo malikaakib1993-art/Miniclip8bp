@@ -33,6 +33,17 @@ class ShotFinderTest {
     }
 
     @Test
+    fun everyShotTypeWorksOnTheSavedPositions() {
+        for (position in SavedPosition.entries) for (type in ShotType.entries) {
+            val name = "${position.label} ${type.label}"
+            val shot = ShotFinder.find(position.balls, type)
+            assertNotNull(name, shot)
+            val sim = Simulation(position.balls, shot!!.angle, shot.power).apply { runToEnd() }
+            assertTrue(name, type.matches(sim, legal(position.balls)))
+        }
+    }
+
+    @Test
     fun findsMostShotsOnRandomTables() {
         val random = Random(3)
         val found = ShotType.entries.associateWith { 0 }.toMutableMap()

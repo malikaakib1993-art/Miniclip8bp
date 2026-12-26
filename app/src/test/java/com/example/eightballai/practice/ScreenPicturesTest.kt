@@ -28,9 +28,16 @@ class ScreenPicturesTest {
         val game = PracticeGame()
         compose.setContent { PracticeScreen(game) }
         save("start")
-        game.loadSavedPosition()
-        save("saved_position")
+        for (position in SavedPosition.entries) {
+            game.loadSavedPosition(position)
+            save("position_${position.name.lowercase()}")
+        }
         game.changeMode(PracticeGame.Mode.PRESETS)
+        for (type in ShotType.entries) {
+            game.loadSavedPosition(SavedPosition.SECOND)
+            runBlocking { game.findShot(type) }
+            save("second_${type.name.lowercase()}")
+        }
         for (type in ShotType.entries) {
             runBlocking { game.showExample(type) }
             save(type.name.lowercase())
