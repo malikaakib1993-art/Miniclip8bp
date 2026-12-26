@@ -5,6 +5,10 @@ import android.graphics.Color
 import android.util.Log
 import com.example.eightballai.aiming.Ball
 import org.opencv.android.Utils
+import org.opencv.core.Core
+import org.opencv.core.MatOfPoint2f
+import org.opencv.core.Point
+import org.opencv.core.Scalar
 import org.opencv.core.Mat
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
@@ -53,7 +57,120 @@ object BoardDetector {
         }
     }
 
+    /**
+     * Rectify the detected four-corner table to a fixed 1459x729 playing surface
+     * before circle detection. This removes perspective-dependent ball-size and
+     * ROI distortion. Results are projected back to the original captured frame.
+     */
     fun detectFromRgba(
+        bitmap: Bitmap,
+        rgba: Mat,
+        w: Int,
+        h: Int,
+        table: TableGeometry
+    ): List<DetectedBall> {
+        if (w < h || rgba.empty() || table.corners.size != 4 || table.confidence < 0.35f) {
+            return emptyList()
+        }
+
+        val canonicalW = 1459
+        val canonicalH = 729
+        val sourcePoints = MatOfPoint2f(*table.corners.map {
+            Point((it.x * w).toDouble(), (it.y * h).toDouble())
+        }.toTypedArray())
+        val destinationPoints = MatOfPoint2f(
+            Point(0.0, 0.0),
+            Point((canonicalW - 1).toDouble(), 0.0),
+            Point((canonicalW - 1).toDouble(), (canonicalH - 1).toDouble()),
+            Point(0.0, (canonicalH - 1).toDouble())
+        )
+        val forward = Imgproc.getPerspectiveTransform(sourcePoints, destinationPoints)
+        val inverse = Imgproc.getPerspectiveTransform(destinationPoints, sourcePoints)
+        val rectified = Mat()
+        val rectifiedBitmap = Bitmap.createBitmap(canonicalW, canonicalH, Bitmap.Config.ARGB_8888)
+        val pointInput = MatOfPoint2f()
+        val pointOutput = MatOfPoint2f()
+
+        try {
+            Imgproc.warpPerspective(
+                rgba, rectified, forward,
+                org.opencv.core.Size(canonicalW.toDouble(), canonicalH.toDouble()),
+                Imgproc.INTER_LINEAR
+            )
+            Utils.matToBitmap(rectified, rectifiedBitmap)
+
+            val canonicalTable = TableGeometry(
+                left = 0f,
+                top = 0f,
+                right = 1f,
+                bottom = 1f,
+                corners = listOf(
+                    Point2D(0f, 0f), Point2D(1f, 0f),
+                    Point2D(1f, 1f), Point2D(0f, 1f)
+                ),
+                pockets = listOf(
+                    PocketInfo("top_left", 0.015f, 0.02f, 0.025f),
+                    PocketInfo("top_center", 0.5f, 0.02f, 0.025f),
+                    PocketInfo("top_right", 0.985f, 0.02f, 0.025f),
+                    PocketInfo("bottom_left", 0.015f, 0.98f, 0.025f),
+                    PocketInfo("bottom_center", 0.5f, 0.98f, 0.025f),
+                    PocketInfo("bottom_right", 0.985f, 0.98f, 0.025f)
+                ),
+                orientationDeg = 0f,
+                aspectRatio = canonicalW.toFloat() / canonicalH,
+                confidence = table.confidence,
+                isDynamic = true,
+                feltHue = table.feltHue,
+                feltSat = table.feltSat,
+                feltVal = table.feltVal
+            )
+
+            val rectifiedBalls = detectInRectifiedFrame(
+                rectifiedBitmap, rectified, canonicalW, canonicalH, canonicalTable
+            )
+            if (rectifiedBalls.isEmpty()) return emptyList()
+
+            val mapped = ArrayList<DetectedBall>(rectifiedBalls.size)
+            for (ball in rectifiedBalls) {
+                val cx = ball.x * canonicalW
+                val cy = ball.y * canonicalH
+                val radiusPx = ball.radius * canonicalW
+                pointInput.fromArray(
+                    Point(cx.toDouble(), cy.toDouble()),
+                    Point((cx + radiusPx).toDouble(), cy.toDouble())
+                )
+                Core.perspectiveTransform(pointInput, pointOutput, inverse)
+                val points = pointOutput.toArray()
+                if (points.size != 2) continue
+                val screenX = points[0].x / w
+                val screenY = points[0].y / h
+                val screenRadius = kotlin.math.hypot(
+                    points[1].x - points[0].x,
+                    points[1].y - points[0].y
+                ) / w
+                if (screenX !in 0.0..1.0 || screenY !in 0.0..1.0) continue
+                mapped.add(
+                    ball.copy(
+                        x = screenX.toFloat(),
+                        y = screenY.toFloat(),
+                        radius = screenRadius.toFloat().coerceIn(0.004f, 0.03f)
+                    )
+                )
+            }
+            return mapped
+        } finally {
+            sourcePoints.release()
+            destinationPoints.release()
+            forward.release()
+            inverse.release()
+            rectified.release()
+            pointInput.release()
+            pointOutput.release()
+            if (!rectifiedBitmap.isRecycled) rectifiedBitmap.recycle()
+        }
+    }
+
+    private fun detectInRectifiedFrame(
         bitmap: Bitmap,
         rgba: Mat,
         w: Int,
