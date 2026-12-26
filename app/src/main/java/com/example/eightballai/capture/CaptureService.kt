@@ -25,6 +25,7 @@ import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
+import com.example.eightballai.OfflineLock
 import com.example.eightballai.vision.BallTracker
 import com.example.eightballai.vision.BoardDetector
 import com.example.eightballai.vision.LiveBoardState
@@ -58,6 +59,12 @@ class CaptureService : Service() {
     private var workerHandler: Handler? = null
 
     private val tracker = BallTracker()
+    private val offlineLock by lazy {
+        OfflineLock(this) {
+            releaseCapture()
+            stopSelf()
+        }
+    }
 
     // Reusable frame buffers to minimize GC pressure at 2400x1080.
     private var rowBuffer: ByteArray? = null
@@ -157,6 +164,13 @@ class CaptureService : Service() {
                 }
 
                 startForegroundNotification()
+
+                if (OfflineLock.isOnline(this)) {
+                    OfflineLock.showBlocked(this)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                offlineLock.watch()
                 LiveBoardState.setCaptureStatus("Screen permission accepted; starting capture...")
 
                 try {
@@ -533,6 +547,7 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
+        offlineLock.stop()
         displayManager?.unregisterDisplayListener(displayListener)
         displayManager = null
 

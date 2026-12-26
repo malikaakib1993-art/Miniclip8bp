@@ -9,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -17,12 +18,12 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: '8.9'
 
       # Same key every time, so a new APK installs over the old one.
       - name: Load signing key
@@ -36,10 +37,24 @@ jobs:
             echo "::warning::KEYSTORE_BASE64 secret is not set. This APK will not install over an older one."
           fi
 
+      - name: Cache test libraries
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: robolectric-4.14.1-sdk34
+
       - name: Run Unit Tests and Build Debug APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle testDebugUnitTest assembleDebug
+
+      - name: Upload practice screen pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: practice-screens
+          path: app/build/screens
+          if-no-files-found: ignore
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

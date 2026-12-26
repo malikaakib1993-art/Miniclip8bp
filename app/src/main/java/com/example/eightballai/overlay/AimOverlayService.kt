@@ -1,5 +1,6 @@
 package com.example.eightballai.overlay
 
+import com.example.eightballai.OfflineLock
 import com.example.eightballai.aiming.GroupSelection
 
 import android.app.Service
@@ -26,9 +27,17 @@ class AimOverlayService : Service() {
     private lateinit var wm: WindowManager
     private var guide: GuideView? = null
     private var modeButton: Button? = null
+    private val offlineLock by lazy { OfflineLock(this) { stopSelf() } }
 
     override fun onCreate() {
         super.onCreate()
+
+        if (OfflineLock.isOnline(this)) {
+            OfflineLock.showBlocked(this)
+            stopSelf()
+            return
+        }
+        offlineLock.watch()
 
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         guide = GuideView(this)
@@ -150,6 +159,7 @@ class AimOverlayService : Service() {
     ): Int = START_STICKY
 
     override fun onDestroy() {
+        offlineLock.stop()
         guide?.let {
             if (it.isAttachedToWindow) {
                 wm.removeView(it)

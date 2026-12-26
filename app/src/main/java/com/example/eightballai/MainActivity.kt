@@ -17,8 +17,6 @@ import com.example.eightballai.overlay.AimOverlayService
 
 class MainActivity : Activity() {
 
-    private var pendingOnlineStart = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -39,6 +37,7 @@ class MainActivity : Activity() {
 
         root.addView(label("8 BALL POOL AI", 26f))
         root.addView(label("Visual screen capture • Aim guide • Offline practice"))
+        root.addView(label("The screen guide only works with the internet off (airplane mode).", 13f))
 
         root.addView(Button(this).apply {
             text = "Grant Floating Overlay Permission"
@@ -57,16 +56,10 @@ class MainActivity : Activity() {
         })
 
         root.addView(Button(this).apply {
-            text = "Start Online Match Assistant"
-            setOnClickListener {
-                startOnlineAssistant()
-            }
-        })
-
-        root.addView(Button(this).apply {
             text = "Start Screen Capture"
             setOnClickListener {
-                ScreenCaptureManager.requestPermission(this@MainActivity)
+                if (OfflineLock.isOnline(this@MainActivity)) OfflineLock.showBlocked(this@MainActivity)
+                else ScreenCaptureManager.requestPermission(this@MainActivity)
             }
         })
 
@@ -169,21 +162,8 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-
-        if (pendingOnlineStart) {
-            pendingOnlineStart = false
-            if (Settings.canDrawOverlays(this)) {
-                startOverlay()
-                ScreenCaptureManager.requestPermission(this)
-            }
-        }
-    }
-
-    private fun startOnlineAssistant() {
+    private fun startOverlay() {
         if (!Settings.canDrawOverlays(this)) {
-            pendingOnlineStart = true
             startActivity(
                 Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -193,18 +173,8 @@ class MainActivity : Activity() {
             return
         }
 
-        startOverlay()
-        ScreenCaptureManager.requestPermission(this)
-    }
-
-    private fun startOverlay() {
-        if (!Settings.canDrawOverlays(this)) {
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-            )
+        if (OfflineLock.isOnline(this)) {
+            OfflineLock.showBlocked(this)
             return
         }
 
