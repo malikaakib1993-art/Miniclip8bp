@@ -572,7 +572,7 @@ class AimOverlayService : Service() {
             } else {
                 text(
                     canvas,
-                    "No clear direct pot candidate",
+                    "No clear path for selected shot mode",
                     statusX,
                     statusY + 88f,
                     Color.YELLOW,
