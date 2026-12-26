@@ -9,8 +9,8 @@ class AutoShotAssistantModeTest {
 
     private val sampleBalls = listOf(
         Ball(0.50f, 0.50f, "cue"),
-        Ball(0.70f, 0.50f, "solid"),
-        Ball(0.78f, 0.42f, "solid")
+        Ball(0.65f, 0.50f, "solid"),
+        Ball(0.72f, 0.38f, "solid")
     )
 
     @Test
