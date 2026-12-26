@@ -119,8 +119,9 @@ class MainActivity : Activity() {
         root.addView(header)
 
         val statusCard = card("SYSTEM STATUS", "Screen analysis and overlay connection")
-        statusText = label(LiveBoardState.captureStatus, 12f, muted)
-        statusCard.addView(statusText)
+        val currentStatus = label(LiveBoardState.captureStatus, 12f, muted)
+        statusText = currentStatus
+        statusCard.addView(currentStatus)
         root.addView(statusCard, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(14) })
@@ -184,7 +185,7 @@ class MainActivity : Activity() {
         }
         groupCard.addView(choices)
 
-        groupClearedCheck = CheckBox(this).apply {
+        val clearedCheck = CheckBox(this).apply {
             text = "My group cleared — 8-ball is legal"
             textSize = 12f
             setTextColor(white)
@@ -194,7 +195,8 @@ class MainActivity : Activity() {
                 GroupSelection.setCleared(this@MainActivity, checked)
             }
         }
-        groupCard.addView(groupClearedCheck)
+        groupClearedCheck = clearedCheck
+        groupCard.addView(clearedCheck)
         root.addView(groupCard, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(14) })
