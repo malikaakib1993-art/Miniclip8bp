@@ -53,7 +53,10 @@ object AutoShotAssistant {
         preferredTarget: Ball? = null
     ): ShotRecommendation? {
         val perspectiveTable = table?.takeIf {
-            it.isDynamic && it.confidence >= 0.45f && it.corners.size == 4
+            // A calibrated/fixed table still has valid corner geometry. Requiring
+            // isDynamic here made fixed-table pockets stay in screen coordinates
+            // while ball routes were solved in table-local coordinates.
+            it.confidence >= 0.45f && it.corners.size == 4
         }
         val left = if (perspectiveTable != null) 0.0 else
             table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.left?.toDouble() ?: LEFT
