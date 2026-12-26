@@ -345,8 +345,9 @@ object AutoShotAssistant {
                     (ball.x * frameWidth - nearestX).toDouble(),
                     (ball.y * frameHeight - nearestY).toDouble()
                 ).toFloat()
-                val radiusPx = (ball.radius * min(frameWidth, frameHeight))
-                    .coerceIn(8f, 30f)
+                // Ball.radius is normalized to captured-frame width throughout
+                // the detector and overlay, so use the same scale here.
+                val radiusPx = (ball.radius * frameWidth).coerceIn(8f, 30f)
                 if (distance > radiusPx * 1.65f) return@mapNotNull null
                 Triple(ball, projection, distance)
             }
