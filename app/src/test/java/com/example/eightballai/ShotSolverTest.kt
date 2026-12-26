@@ -47,4 +47,35 @@ class ShotSolverTest {
         assertEquals(3, route!!.points.size)
         assertTrue(route.length > 0.0)
     }
+    @Test
+    fun multiRailSolverFindsRouteAfterCushion() {
+        val route = ShotSolver.multiRailPath(
+            0.5, 0.5, 0.5, 0.5,
+            TableBounds(0.0, 1.0, 0.0, 1.0),
+            maxRails = 3,
+            tolerance = 0.025,
+            angleStepDegrees = 1.0
+        )
+        assertNotNull(route)
+        assertTrue(route!!.points.size >= 3)
+        assertTrue(route.confidence in 0f..1f)
+    }
+
+    @Test
+    fun combinationPathBuildsTwoObjectCollisionGuide() {
+        val chain = ShotSolver.combinationPath(
+            0.3, 0.5, 0.6, 0.5, 0.8, 0.3, 0.014
+        )
+        assertNotNull(chain)
+        assertEquals(3, chain!!.path.size)
+        assertTrue(chain.confidence in 0f..1f)
+    }
+
+    @Test
+    fun spinSuggestionRemainsBounded() {
+        val spin = ShotSolver.suggestSpin(45.0, 0.5)
+        assertTrue(spin.first in -0.35f..0.35f)
+        assertTrue(spin.second in 0f..0.4f)
+    }
+
 }
