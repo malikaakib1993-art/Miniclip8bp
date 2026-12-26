@@ -185,17 +185,27 @@ object TableDetector {
             // fitting a free perspective quad can tilt one side even when the table
             // itself is level. Use the selected felt contour's bounds for a stable
             // rectangular calibration; pocket centers are refined independently below.
-            val orderedCornersPx = listOf(
+            val feltCornersPx = listOf(
                 Point(bbox.x.toDouble(), bbox.y.toDouble()),
                 Point((bbox.x + bbox.width).toDouble(), bbox.y.toDouble()),
                 Point((bbox.x + bbox.width).toDouble(), (bbox.y + bbox.height).toDouble()),
                 Point(bbox.x.toDouble(), (bbox.y + bbox.height).toDouble())
             )
+            // Use the ball-center contact line, one ball radius inside the cushion nose.
+            // At this resolution a pool ball radius is approximately tableWidth / 69.
+            val contactInsetPx = (bbox.width.toDouble() / 69.0).coerceIn(5.0, 30.0)
+            val orderedCornersPx = listOf(
+                Point(bbox.x + contactInsetPx, bbox.y + contactInsetPx),
+                Point(bbox.x + bbox.width - contactInsetPx, bbox.y + contactInsetPx),
+                Point(bbox.x + bbox.width - contactInsetPx, bbox.y + bbox.height - contactInsetPx),
+                Point(bbox.x + contactInsetPx, bbox.y + bbox.height - contactInsetPx)
+            )
             val orientationDeg = 0f
 
-            // 4. Score cushion edge sharpness using Canny edges along the bounding box sides.
+            // Score the visible felt/cushion boundary, while exposing the inset
+            // ball-center contact rectangle to shot geometry and the overlay.
             Imgproc.Canny(gray, edges, 45.0, 130.0)
-            val edgeScore = measureBorderEdgeScore(edges, workW, workH, orderedCornersPx)
+            val edgeScore = measureBorderEdgeScore(edges, workW, workH, feltCornersPx)
 
             // 5. Compute normalized playing-surface bounds and 4 corners.
             val normCorners = orderedCornersPx.map {
@@ -230,7 +240,7 @@ object TableDetector {
                 ((leftEdgeLength + rightEdgeLength) * 0.5).coerceAtLeast(1.0)).toFloat()
 
             // 6. Locate all 6 pockets relative to the detected corners and refine with dark-hole centroids.
-            val pockets = detectPockets(gray, workW, workH, orderedCornersPx)
+            val pockets = detectPockets(gray, workW, workH, feltCornersPx)
 
             val fillScore = (bestArea / (bbox.width.toDouble() * bbox.height.toDouble())).toFloat().coerceIn(0f, 1f)
             // Confidence must come from measured contour fill and actual cushion-edge
