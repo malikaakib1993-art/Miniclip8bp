@@ -428,19 +428,34 @@ class AimOverlayService : Service() {
                     canvas.drawCircle(mapX(points[1].x), mapY(points[1].y), 5f, paint)
                 }
 
+                fun bestRailForPath(sx: Float, sy: Float, ex: Float, ey: Float, fallback: String): String {
+                    val tb = table ?: return fallback
+                    val start = tb.toTablePoint(sx, sy) ?: return fallback
+                    val end = tb.toTablePoint(ex, ey) ?: return fallback
+                    return ShotSolver.bestOneRailPath(
+                        start.x.toDouble(), start.y.toDouble(),
+                        end.x.toDouble(), end.y.toDouble(),
+                        TableBounds(0.025, 0.975, 0.025, 0.975)
+                    )?.rail ?: fallback
+                }
+
                 if (cue != null) {
                     when (mode) {
                         "Bank shot" -> {
                             line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,8f)
-                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,rail,Color.GREEN,7f)
+                            val bankRail = bestRailForPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,rail)
+                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,bankRail,Color.GREEN,7f)
                         }
                         "Kick shot", "Cushion shot" -> {
-                            drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail,Color.CYAN,5f)
+                            val kickRail = bestRailForPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail)
+                            drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,kickRail,Color.CYAN,5f)
                             line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,7f)
                         }
                         "Trick shot" -> {
-                            drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail,Color.CYAN,5f)
-                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,if(rail=="left") "top" else "left",Color.GREEN,4.5f)
+                            val kickRail = bestRailForPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail)
+                            val bankRail = bestRailForPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,if(rail=="left") "top" else "left")
+                            drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,kickRail,Color.CYAN,5f)
+                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,bankRail,Color.GREEN,4.5f)
                         }
                         "Kiss shot", "Combination shot" -> {
                             line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,5f)
