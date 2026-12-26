@@ -189,9 +189,13 @@ object AutoShotAssistant {
                 }
 
                 // Bank/Trick modes solve the object-ball cushion route independently.
-                val objectRoute = if (normalizedMode.contains("bank") || normalizedMode.contains("trick")) {
-                    ShotSolver.bestOneRailPath(tx, ty, pocket.x, pocket.y, bounds, 0.62f)
-                } else null
+                val objectRoute = when {
+                    normalizedMode.contains("trick") ->
+                        ShotSolver.multiRailPath(tx, ty, pocket.x, pocket.y, bounds, maxRails = 3)
+                    normalizedMode.contains("bank") ->
+                        ShotSolver.bestOneRailPath(tx, ty, pocket.x, pocket.y, bounds, 0.62f)
+                    else -> null
+                }
                 if ((normalizedMode.contains("bank") || normalizedMode.contains("trick")) && objectRoute == null) continue
                 val objectPath = objectRoute?.points ?: listOf(tx to ty, pocket.x to pocket.y)
                 val objectFirst = objectPath.getOrElse(1) { objectPath.last() }
@@ -212,10 +216,14 @@ object AutoShotAssistant {
                 ) continue
 
                 // Kick/Cushion modes solve a cue-ball rail route to the ghost point.
-                val cueRoute = if (normalizedMode.contains("kick") || normalizedMode.contains("cushion")) {
-                    ShotSolver.bestOneRailPath(cueX, cueY, ghostX, ghostY, bounds, 0.58f)
-                } else null
-                if ((normalizedMode.contains("kick") || normalizedMode.contains("cushion")) && cueRoute == null) continue
+                val cueRoute = when {
+                    normalizedMode.contains("trick") ->
+                        ShotSolver.multiRailPath(cueX, cueY, ghostX, ghostY, bounds, maxRails = 3)
+                    normalizedMode.contains("kick") || normalizedMode.contains("cushion") ->
+                        ShotSolver.bestOneRailPath(cueX, cueY, ghostX, ghostY, bounds, 0.58f)
+                    else -> null
+                }
+                if ((normalizedMode.contains("kick") || normalizedMode.contains("cushion") || normalizedMode.contains("trick")) && cueRoute == null) continue
                 val cuePath = cueRoute?.points ?: listOf(cueX to cueY, ghostX to ghostY)
 
                 fun pathLength(points: List<Pair<Double, Double>>): Double =
