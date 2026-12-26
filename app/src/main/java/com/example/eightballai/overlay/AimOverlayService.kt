@@ -372,27 +372,77 @@ class AimOverlayService : Service() {
                 val cue = balls.firstOrNull { it.kind == "cue" }
                 val target = recommendation.target
 
-                if (cue != null) {
-                    line(
-                        canvas,
-                        mapX(cue.x),
-                        mapY(cue.y),
-                        mapX(recommendation.ghostX),
-                        mapY(recommendation.ghostY),
-                        Color.CYAN,
-                        5f
-                    )
+                val mode = ShotModeSelection.current
+                val rail = table?.let { tb ->
+                    val l = tb.corners.minOf { it.x }
+                    val r = tb.corners.maxOf { it.x }
+                    val top = tb.corners.minOf { it.y }
+                    val bottom = tb.corners.maxOf { it.y }
+                    listOf(
+                        "left" to kotlin.math.abs(target.x - l),
+                        "right" to kotlin.math.abs(r - target.x),
+                        "top" to kotlin.math.abs(target.y - top),
+                        "bottom" to kotlin.math.abs(bottom - target.y)
+                    ).minByOrNull { it.second }?.first ?: "right"
+                } ?: "right"
+
+                fun drawRailPath(sx: Float, sy: Float, ex: Float, ey: Float, railName: String, color: Int, widthPx: Float) {
+                    val tb = table
+                    if (tb == null || tb.corners.size != 4) {
+                        line(canvas, mapX(sx), mapY(sy), mapX(ex), mapY(ey), color, widthPx)
+                        return
+                    }
+                    val l = tb.corners.minOf { it.x }; val r = tb.corners.maxOf { it.x }
+                    val top = tb.corners.minOf { it.y }; val bottom = tb.corners.maxOf { it.y }
+                    val virtual = when (railName) {
+                        "left" -> (2f*l-ex) to ey
+                        "right" -> (2f*r-ex) to ey
+                        "top" -> ex to (2f*top-ey)
+                        else -> ex to (2f*bottom-ey)
+                    }
+                    val dx = virtual.first-sx; val dy = virtual.second-sy
+                    val tHit = when (railName) {
+                        "left" -> if (kotlin.math.abs(dx)>1e-6f) (l-sx)/dx else 0f
+                        "right" -> if (kotlin.math.abs(dx)>1e-6f) (r-sx)/dx else 0f
+                        "top" -> if (kotlin.math.abs(dy)>1e-6f) (top-sy)/dy else 0f
+                        else -> if (kotlin.math.abs(dy)>1e-6f) (bottom-sy)/dy else 0f
+                    }.coerceIn(0f,1f)
+                    val bx = sx + dx*tHit; val by = sy + dy*tHit
+                    line(canvas,mapX(sx),mapY(sy),mapX(bx),mapY(by),color,widthPx)
+                    line(canvas,mapX(bx),mapY(by),mapX(ex),mapY(ey),color,widthPx)
+                    paint.style = Paint.Style.FILL
+                    paint.color = color
+                    canvas.drawCircle(mapX(bx),mapY(by),5f,paint)
                 }
 
-                line(
-                    canvas,
-                    mapX(target.x),
-                    mapY(target.y),
-                    mapX(recommendation.pocketX),
-                    mapY(recommendation.pocketY),
-                    Color.GREEN,
-                    4f
-                )
+                if (cue != null) {
+                    when (mode) {
+                        "Bank shot" -> {
+                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,5f)
+                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,rail,Color.GREEN,4.5f)
+                        }
+                        "Kick shot", "Cushion shot" -> {
+                            drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail,Color.CYAN,5f)
+                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,4f)
+                        }
+                        "Trick shot" -> {
+                            drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail,Color.CYAN,5f)
+                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,if(rail=="left") "top" else "left",Color.GREEN,4.5f)
+                        }
+                        "Kiss shot", "Combination shot" -> {
+                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,5f)
+                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,4f)
+                            val secondary = balls.filter { it.kind != "cue" && it !== target }.minByOrNull {
+                                kotlin.math.hypot((it.x-target.x).toDouble(),(it.y-target.y).toDouble())
+                            }
+                            if (secondary != null) line(canvas,mapX(target.x),mapY(target.y),mapX(secondary.x),mapY(secondary.y),Color.MAGENTA,3f)
+                        }
+                        else -> {
+                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,5f)
+                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,4f)
+                        }
+                    }
+                }
 
                 val ghostRadius = (
                     detectedBalls.firstOrNull { it.kind == BallKind.CUE }?.radius
@@ -422,7 +472,7 @@ class AimOverlayService : Service() {
 
                 text(
                     canvas,
-                    "${ShotModeSelection.current}: ${recommendation.pocketName}",
+                    "${ShotModeSelection.current} (estimated): ${recommendation.pocketName}",
                     statusX,
                     statusY + 88f,
                     Color.GREEN,
