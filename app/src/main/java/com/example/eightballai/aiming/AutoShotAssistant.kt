@@ -135,6 +135,7 @@ object AutoShotAssistant {
                             tx, ty, second.x.toDouble(), second.y.toDouble(),
                             pocket.x, pocket.y, workingBallRadius
                         ) ?: continue
+                        if (chain.confidence < 0.35f) continue
                         val firstDx = chain.firstContactX - tx
                         val firstDy = chain.firstContactY - ty
                         val firstLen = hypot(firstDx, firstDy)
