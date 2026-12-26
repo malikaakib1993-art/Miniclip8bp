@@ -430,7 +430,8 @@ class CaptureService : Service() {
             val trackedBalls = tracker.update(rawBalls)
             val detectedAimLine = WhiteAimLineDetector.detect(
                 bitmap,
-                trackedBalls.map { it.toLegacyBall() }
+                trackedBalls.map { it.toLegacyBall() },
+                table
             )
 
             val elapsedMs = SystemClock.elapsedRealtime() - startMs
