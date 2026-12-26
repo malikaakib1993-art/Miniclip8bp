@@ -76,7 +76,7 @@ object TableDetector {
 
     @Synchronized
     fun detectFromRgba(rgba: Mat, fullW: Int, fullH: Int): TableGeometry? {
-        if (fullW < fullH || rgba.empty()) return null
+        if (fullW < fullH || fullW <= 0 || fullH <= 0 || rgba.empty()) return null
 
         if (lastFrameW != fullW || lastFrameH != fullH) {
             cachedTable = null
@@ -89,64 +89,20 @@ object TableDetector {
             lastFrameH = fullH
         }
 
-        val scale = WORK_WIDTH.toDouble() / fullW.toDouble()
-        val workW = WORK_WIDTH
-        val workH = (fullH * scale).toInt().coerceAtLeast(1)
-
-        val smallRgba = Mat()
-        val rgb = Mat()
-        val hsv = Mat()
-        val gray = Mat()
-        val edges = Mat()
-        val mask = Mat()
-        val maskAlt = Mat()
-        val hierarchy = Mat()
-        var openKernel: Mat? = null
-        var closeKernel: Mat? = null
-        val contours = ArrayList<MatOfPoint>()
-
-        try {
-            Imgproc.resize(rgba, smallRgba, Size(workW.toDouble(), workH.toDouble()))
-            Imgproc.cvtColor(smallRgba, rgb, Imgproc.COLOR_RGBA2RGB)
-            Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV)
-            Imgproc.cvtColor(rgb, gray, Imgproc.COLOR_RGB2GRAY)
-
-            // 1. Automatically find the dominant felt color in the center play region.
-            val felt = estimateFeltHsv(hsv, workW, workH)
-                ?: return handleMiss()
-
-            // Fixed calibration from the user's verified 2400x1080 MiniClip table.
-            // Coordinates describe ball-center contact limits at the cushion nose,
-            // so the board no longer grows/shrinks with noisy felt contours.
-            val calibrated = calibratedGeometry(fullW, fullH, felt)
-            cachedTable = calibrated
-            geometryLocked = true
-            stableFrames = 8
-            missedFrames = 0
-            return calibrated
-        } catch (e: Exception) {
-            Log.e(TAG, "Table detection failed", e)
-            return handleMiss()
-        } finally {
-            contours.forEach { it.release() }
-            smallRgba.release()
-            rgb.release()
-            hsv.release()
-            gray.release()
-            edges.release()
-            mask.release()
-            maskAlt.release()
-            hierarchy.release()
-            openKernel?.release()
-            closeKernel?.release()
-        }
+        // This game uses the London table asset supplied with the user's resource
+        // bundle. Its six pocket centers and cushion contact lines have been mapped
+        // to the user's 2400x1080 landscape capture. Reusing this immutable geometry
+        // avoids contour jitter and skips per-frame HSV/contour work entirely.
+        val calibrated = calibratedGeometry(fullW, fullH)
+        cachedTable = calibrated
+        geometryLocked = true
+        stableFrames = 8
+        missedFrames = 0
+        return calibrated
     }
 
-    private fun calibratedGeometry(
-        fullW: Int,
-        fullH: Int,
-        felt: FeltColor
-    ): TableGeometry {
+    private fun calibratedGeometry(fullW: Int, fullH: Int): TableGeometry {
+        // Ball-center contact line measured against the London table's inner cushion.
         val left = 470f / 2400f
         val right = 1929f / 2400f
         val top = 256f / 1080f
@@ -157,14 +113,22 @@ object TableDetector {
             Point2D(right, bottom),
             Point2D(left, bottom)
         )
+
+        // Pocket centers follow the original London texture: corner pockets sit
+        // slightly outside both cushion contact lines; side pockets sit farther
+        // outside the top/bottom contact lines. Sprite source sizes are 60x60
+        // for corners and 49x48 for middle pockets.
+        val cornerRadius = 0.0185f
+        val sideRadius = 0.0155f
         val pockets = listOf(
-            PocketInfo("top_left", 448f / 2400f, 233f / 1080f, 0.0152f),
-            PocketInfo("top_center", 1200f / 2400f, 215f / 1080f, 0.0152f),
-            PocketInfo("top_right", 1950f / 2400f, 233f / 1080f, 0.0152f),
-            PocketInfo("bottom_left", 448f / 2400f, 1007f / 1080f, 0.0152f),
-            PocketInfo("bottom_center", 1200f / 2400f, 1024f / 1080f, 0.0152f),
-            PocketInfo("bottom_right", 1950f / 2400f, 1007f / 1080f, 0.0152f)
+            PocketInfo("top_left", 448f / 2400f, 233f / 1080f, cornerRadius),
+            PocketInfo("top_center", 1200f / 2400f, 215f / 1080f, sideRadius),
+            PocketInfo("top_right", 1950f / 2400f, 233f / 1080f, cornerRadius),
+            PocketInfo("bottom_left", 448f / 2400f, 1007f / 1080f, cornerRadius),
+            PocketInfo("bottom_center", 1200f / 2400f, 1024f / 1080f, sideRadius),
+            PocketInfo("bottom_right", 1950f / 2400f, 1007f / 1080f, cornerRadius)
         )
+
         return TableGeometry(
             left = left,
             top = top,
@@ -176,9 +140,9 @@ object TableDetector {
             aspectRatio = ((right - left) * fullW / ((bottom - top) * fullH)).coerceAtLeast(0.1f),
             confidence = 0.96f,
             isDynamic = false,
-            feltHue = felt.hue.toFloat(),
-            feltSat = felt.sat.toFloat(),
-            feltVal = felt.value.toFloat()
+            feltHue = 97f,
+            feltSat = 161f,
+            feltVal = 198f
         )
     }
 
