@@ -56,10 +56,12 @@ object AutoShotAssistant {
         val bottom = if (perspectiveTable != null) 1.0 else
             table?.takeIf { it.isDynamic && it.confidence >= 0.45f && it.width > 0f && it.height > 0f }?.bottom?.toDouble() ?: BOTTOM
 
-        val detectedPockets = perspectiveTable?.pockets?.mapNotNull { pocket ->
-            val point = perspectiveTable.toTablePoint(pocket.x, pocket.y) ?: return@mapNotNull null
-            Pocket(pocket.name, point.x.toDouble(), point.y.toDouble())
-        }?.takeIf { it.size >= 4 } ?: table?.takeIf {
+        val detectedPockets = perspectiveTable?.let { perspective ->
+            perspective.pockets.mapNotNull { pocket ->
+                val point = perspective.toTablePoint(pocket.x, pocket.y) ?: return@mapNotNull null
+                Pocket(pocket.name, point.x.toDouble(), point.y.toDouble())
+            }.takeIf { it.size >= 4 }
+        } ?: table?.takeIf {
             it.isDynamic && it.confidence >= 0.45f && it.pockets.size >= 4
         }?.pockets?.map {
             Pocket(it.name, it.x.toDouble(), it.y.toDouble())
