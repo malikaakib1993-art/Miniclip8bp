@@ -389,23 +389,32 @@ object TableDetector {
         val y0 = (anchor.y.toInt() - searchR).coerceIn(0, h - 1)
         val y1 = (anchor.y.toInt() + searchR).coerceIn(0, h - 1)
 
-        var sumX = 0.0
-        var sumY = 0.0
-        var count = 0
+        var weightedX = 0.0
+        var weightedY = 0.0
+        var totalWeight = 0.0
+        val influenceRadius = searchR * 0.82
 
         for (y in y0..y1 step 2) {
             for (x in x0..x1 step 2) {
                 val v = gray.get(y, x)?.firstOrNull() ?: continue
-                if (v < 52.0) {
-                    sumX += x
-                    sumY += y
-                    count++
+                val dx = x - anchor.x
+                val dy = y - anchor.y
+                val distance = hypot(dx, dy)
+                if (v < 52.0 && distance <= influenceRadius) {
+                    // Prefer the darkest pixels near the expected pocket center.
+                    // This prevents the dark rail corners from pulling side-pocket
+                    // markers into a clipped or off-center position.
+                    val proximity = (1.0 - distance / influenceRadius).coerceAtLeast(0.05)
+                    val weight = (52.0 - v) * proximity
+                    weightedX += x * weight
+                    weightedY += y * weight
+                    totalWeight += weight
                 }
             }
         }
 
-        return if (count >= 6) {
-            Point(sumX / count, sumY / count)
+        return if (totalWeight >= 60.0) {
+            Point(weightedX / totalWeight, weightedY / totalWeight)
         } else {
             anchor
         }
