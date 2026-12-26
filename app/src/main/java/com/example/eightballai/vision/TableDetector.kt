@@ -31,7 +31,7 @@ object TableDetector {
     private const val MAX_TABLE_AREA_FRAC = 0.88
     private const val MIN_ASPECT_RATIO = 1.45f
     private const val MAX_ASPECT_RATIO = 2.65f
-    private const val SMOOTH_ALPHA = 0.30f
+    private const val SMOOTH_ALPHA = 0.22f
 
     private var cachedTable: TableGeometry? = null
     private var lastFrameW = 0
@@ -204,14 +204,13 @@ object TableDetector {
                     }
                 }
 
-                if (bestQuad != null) {
-                    orderedCornersPx = bestQuad!!
-                    quadBonus = 0.15f
-                } else {
-                    // Fallback is explicitly low confidence; never pretend this
-                    // rectangle is a true perspective quadrilateral.
-                    orderedCornersPx = orderCorners(rectPts.toList())
+                if (bestQuad == null) {
+                    // A rotated bounding rectangle is not the table perspective.
+                    // Reject this frame instead of publishing incorrect geometry.
+                    return handleMiss()
                 }
+                orderedCornersPx = bestQuad
+                quadBonus = 0.15f
             } finally {
                 curve2f.release()
                 approx.release()
@@ -522,7 +521,7 @@ object TableDetector {
         // one/two-corner jump is usually a bad contour, not real table motion.
         // Reject isolated outliers; accept a changed geometry only after it
         // appears consistently for three processed frames.
-        val unstable = maxCornerJump > 0.035f || meanCornerJump > 0.020f || boundsJump > 0.12f
+        val unstable = maxCornerJump > 0.025f || meanCornerJump > 0.014f || boundsJump > 0.085f
         if (unstable) {
             val pending = pendingTable
             val pendingMatched = if (pending != null) align(pending.corners, fresh.corners) else emptyList()
