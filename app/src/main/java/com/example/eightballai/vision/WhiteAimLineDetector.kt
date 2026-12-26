@@ -67,7 +67,8 @@ object WhiteAimLineDetector {
                     cy = cy,
                     angleDeg = angle,
                     startDistance = startDistance,
-                    targetDistance = targetDistance,
+                    targetDx = dx,
+                    targetDy = dy,
                     targetRadius = targetRadius,
                     objectBalls = objectBalls,
                     table = table
@@ -93,7 +94,8 @@ object WhiteAimLineDetector {
         cy: Float,
         angleDeg: Double,
         startDistance: Float,
-        targetDistance: Float,
+        targetDx: Float,
+        targetDy: Float,
         targetRadius: Float,
         objectBalls: List<Ball>,
         table: TableGeometry?
@@ -103,7 +105,10 @@ object WhiteAimLineDetector {
         val uy = sin(rad).toFloat()
         val px = -uy
         val py = ux
-        val targetEnd = targetDistance - targetRadius * 0.35f
+        val targetAlong = targetDx * ux + targetDy * uy
+        val targetOffset = abs(targetDx * uy - targetDy * ux)
+        if (targetAlong <= startDistance + 5f || targetOffset > targetRadius * 1.45f) return null
+        val targetEnd = targetAlong - targetRadius * 0.35f
         if (targetEnd <= startDistance + 5f) return null
 
         var distance = startDistance
@@ -161,16 +166,9 @@ object WhiteAimLineDetector {
         if (whiteCount < 3 || longestRun < 2) return null
         if (lastWhiteDistance < startDistance + 5f) return null
 
-        // The candidate must point close enough to the intended ball center.
-        val bx = targetDistance * ux
-        val by = targetDistance * uy
-        val targetDx = bx - (targetDistance * cos(rad).toFloat())
-        val targetDy = by - (targetDistance * sin(rad).toFloat())
-        if (abs(targetDx) + abs(targetDy) > targetRadius * 0.2f) return null
-
         val score = whiteCount * 2.0f + longestRun * 3.0f +
-            lastWhiteDistance * 0.01f - abs(angleDeg) * 0.0001f
-        return RayResult(angleDeg, lastWhiteDistance, targetDistance, score)
+            lastWhiteDistance * 0.01f - targetOffset * 0.8f
+        return RayResult(angleDeg, lastWhiteDistance, targetAlong, score)
     }
 
     private fun isWhiteAt(bitmap: Bitmap, x: Int, y: Int): Boolean {
