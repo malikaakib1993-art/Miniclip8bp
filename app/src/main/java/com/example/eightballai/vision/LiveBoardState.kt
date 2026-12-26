@@ -10,6 +10,14 @@ object LiveBoardState {
     @Volatile
     private var currentSnapshot: BoardSnapshot? = null
 
+    @Volatile
+    var captureStatus: String = "Waiting for screen capture permission"
+        private set
+
+    fun setCaptureStatus(value: String) {
+        captureStatus = value
+    }
+
     val isLive: Boolean
         get() = currentSnapshot != null
 

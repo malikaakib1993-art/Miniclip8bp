@@ -114,6 +114,7 @@ class CaptureService : Service() {
             false
         }
 
+        LiveBoardState.setCaptureStatus(if (openCvReady) "OpenCV ready; waiting for screen permission" else "ERROR: OpenCV initialization failed")
         Log.i(TAG, "OpenCV ready: $openCvReady")
     }
 
@@ -149,17 +150,20 @@ class CaptureService : Service() {
                     intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
 
                 if (resultCode != Activity.RESULT_OK || resultData == null) {
+                    LiveBoardState.setCaptureStatus("ERROR: screen capture permission data missing")
                     Log.e(TAG, "Screen capture permission missing")
                     stopSelf()
                     return START_NOT_STICKY
                 }
 
                 startForegroundNotification()
+                LiveBoardState.setCaptureStatus("Screen permission accepted; starting capture...")
 
                 try {
                     startCapture(resultCode, resultData)
                 } catch (e: Exception) {
                     Log.e(TAG, "Unable to start capture", e)
+                    LiveBoardState.setCaptureStatus("ERROR starting capture: ${e.javaClass.simpleName}: ${e.message ?: "unknown"}")
                     releaseCapture()
                     stopSelf()
                 }
@@ -353,6 +357,7 @@ class CaptureService : Service() {
         frameCount = 0L
         processedCount = 0L
 
+        LiveBoardState.setCaptureStatus("Capture running (${width}x${height}); waiting for first frame")
         Log.i(TAG, "Capture started: ${width}x${height}")
     }
 
@@ -362,6 +367,7 @@ class CaptureService : Service() {
 
         // Ignore portrait frames so a landscape game is never analyzed while letterboxed.
         if (width < height) {
+            LiveBoardState.setCaptureStatus("Capture active, but screen is portrait; rotate to landscape")
             LiveBoardState.clear()
             return
         }
@@ -406,6 +412,7 @@ class CaptureService : Service() {
 
             val table = TableDetector.detectFromRgba(rgbaMat, width, height)
             if (table == null) {
+                LiveBoardState.setCaptureStatus("Capture active (${width}x${height}); pool table not detected")
                 tracker.reset()
                 LiveBoardState.update(
                     table = null,
@@ -418,6 +425,7 @@ class CaptureService : Service() {
                 return
             }
 
+            LiveBoardState.setCaptureStatus("Table detected; analyzing balls...")
             val rawBalls = BoardDetector.detectFromRgba(bitmap, rgbaMat, width, height, table)
             val trackedBalls = tracker.update(rawBalls)
             val detectedAimLine = WhiteAimLineDetector.detect(
@@ -435,6 +443,7 @@ class CaptureService : Service() {
                 processingMs = elapsedMs
             )
 
+            LiveBoardState.setCaptureStatus("LIVE: table detected, ${trackedBalls.size} balls, ${elapsedMs}ms")
             processedCount++
 
             if (processedCount % 30L == 0L) {
@@ -445,6 +454,7 @@ class CaptureService : Service() {
                 )
             }
         } catch (e: Exception) {
+            LiveBoardState.setCaptureStatus("ERROR analyzing frame: ${e.javaClass.simpleName}: ${e.message ?: "unknown"}")
             Log.e(TAG, "Frame analysis failed", e)
         } finally {
             rgbaMat.release()
