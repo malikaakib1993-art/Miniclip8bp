@@ -498,6 +498,42 @@ class AimOverlayService : Service() {
                     paint
                 )
 
+                // Estimate cue-ball leave direction after impact in rectified table space.
+                // This is a geometric guide, not a calibrated prediction of in-game spin/physics.
+                if (cue != null && table != null && table.corners.size == 4) {
+                    val cueLocal = table.toTablePoint(cue.x, cue.y)
+                    val ghostLocal = table.toTablePoint(recommendation.ghostX, recommendation.ghostY)
+                    val targetLocal = table.toTablePoint(target.x, target.y)
+                    val pocketLocal = table.toTablePoint(recommendation.pocketX, recommendation.pocketY)
+                    if (cueLocal != null && ghostLocal != null && targetLocal != null && pocketLocal != null) {
+                        val inX = ghostLocal.x - cueLocal.x
+                        val inY = ghostLocal.y - cueLocal.y
+                        val inLen = kotlin.math.hypot(inX.toDouble(), inY.toDouble()).toFloat().coerceAtLeast(1e-5f)
+                        val outX = pocketLocal.x - targetLocal.x
+                        val outY = pocketLocal.y - targetLocal.y
+                        val outLen = kotlin.math.hypot(outX.toDouble(), outY.toDouble()).toFloat().coerceAtLeast(1e-5f)
+                        val ix = inX / inLen
+                        val iy = inY / inLen
+                        val ox = outX / outLen
+                        val oy = outY / outLen
+                        val projection = (ix * ox + iy * oy).coerceAtLeast(0f)
+                        val leaveX = ix - ox * projection
+                        val leaveY = iy - oy * projection
+                        val leaveLen = kotlin.math.hypot(leaveX.toDouble(), leaveY.toDouble()).toFloat()
+                        if (leaveLen > 0.08f) {
+                            val endLocalX = (ghostLocal.x + leaveX / leaveLen * 0.22f).coerceIn(0.02f, 0.98f)
+                            val endLocalY = (ghostLocal.y + leaveY / leaveLen * 0.22f).coerceIn(0.02f, 0.98f)
+                            val leaveEnd = table.toScreenPoint(endLocalX, endLocalY)
+                            if (leaveEnd != null) {
+                                line(
+                                    canvas, mapX(recommendation.ghostX), mapY(recommendation.ghostY),
+                                    mapX(leaveEnd.x), mapY(leaveEnd.y), Color.MAGENTA, 5f
+                                )
+                            }
+                        }
+                    }
+                }
+
                 text(
                     canvas,
                     "${ShotModeSelection.current} (estimated): ${recommendation.pocketName}",
