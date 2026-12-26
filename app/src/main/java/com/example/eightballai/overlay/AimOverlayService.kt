@@ -428,6 +428,34 @@ class AimOverlayService : Service() {
                     canvas.drawCircle(mapX(points[1].x), mapY(points[1].y), 5f, paint)
                 }
 
+                fun drawMultiRailPath(sx: Float, sy: Float, ex: Float, ey: Float, color: Int, widthPx: Float) {
+                    val tb = table ?: run {
+                        line(canvas, mapX(sx), mapY(sy), mapX(ex), mapY(ey), color, widthPx)
+                        return
+                    }
+                    val start = tb.toTablePoint(sx, sy)
+                    val end = tb.toTablePoint(ex, ey)
+                    if (start == null || end == null) return
+                    val route = ShotSolver.multiRailPath(
+                        start.x.toDouble(), start.y.toDouble(),
+                        end.x.toDouble(), end.y.toDouble(),
+                        TableBounds(0.025, 0.975, 0.025, 0.975), 3
+                    ) ?: return
+                    val points = route.points.mapNotNull { p ->
+                        tb.toScreenPoint(p.first.toFloat(), p.second.toFloat())
+                    }
+                    if (points.size < 3) return
+                    for (i in 0 until points.lastIndex) {
+                        line(canvas, mapX(points[i].x), mapY(points[i].y),
+                            mapX(points[i + 1].x), mapY(points[i + 1].y), color, widthPx)
+                    }
+                    paint.style = Paint.Style.FILL
+                    paint.color = color
+                    points.drop(1).dropLast(1).forEach {
+                        canvas.drawCircle(mapX(it.x), mapY(it.y), 5f, paint)
+                    }
+                }
+
                 fun bestRailForPath(sx: Float, sy: Float, ex: Float, ey: Float, fallback: String): String {
                     val tb = table ?: return fallback
                     val start = tb.toTablePoint(sx, sy) ?: return fallback
@@ -452,18 +480,18 @@ class AimOverlayService : Service() {
                             line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,7f)
                         }
                         "Trick shot" -> {
-                            val kickRail = bestRailForPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,rail)
-                            val bankRail = bestRailForPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,if(rail=="left") "top" else "left")
-                            drawRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,kickRail,Color.CYAN,5f)
-                            drawRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,bankRail,Color.GREEN,4.5f)
+                            drawMultiRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,Color.CYAN,5f)
+                            drawMultiRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,Color.GREEN,4.5f)
                         }
                         "Kiss shot", "Combination shot" -> {
                             line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,5f)
-                            line(canvas,mapX(target.x),mapY(target.y),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,4f)
-                            val secondary = balls.filter { it.kind != "cue" && it !== target }.minByOrNull {
-                                kotlin.math.hypot((it.x-target.x).toDouble(),(it.y-target.y).toDouble())
+                            val secondary = recommendation.secondaryTarget
+                            if (secondary != null) {
+                                line(canvas,mapX(target.x),mapY(target.y),mapX(secondary.x),mapY(secondary.y),Color.YELLOW,5f)
+                                val sx = recommendation.secondaryX ?: secondary.x
+                                val sy = recommendation.secondaryY ?: secondary.y
+                                line(canvas,mapX(sx),mapY(sy),mapX(recommendation.pocketX),mapY(recommendation.pocketY),Color.GREEN,5f)
                             }
-                            if (secondary != null) line(canvas,mapX(target.x),mapY(target.y),mapX(secondary.x),mapY(secondary.y),Color.MAGENTA,3f)
                         }
                         else -> {
                             line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,5f)
@@ -559,6 +587,23 @@ class AimOverlayService : Service() {
                     statusY + 144f,
                     Color.WHITE,
                     21f
+                )
+
+                text(
+                    canvas,
+                    "Spin estimate: X ${"%+.2f".format(recommendation.spinX)} / Y ${"%+.2f".format(recommendation.spinY)}",
+                    statusX,
+                    statusY + 200f,
+                    Color.CYAN,
+                    18f
+                )
+                text(
+                    canvas,
+                    "Geometry confidence: ${(recommendation.confidence * 100).toInt()}% (estimate)",
+                    statusX,
+                    statusY + 224f,
+                    Color.LTGRAY,
+                    17f
                 )
 
                 text(
