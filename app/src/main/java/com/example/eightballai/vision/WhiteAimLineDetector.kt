@@ -108,8 +108,10 @@ object WhiteAimLineDetector {
         val pyNorm = ux
 
         val ballSkipSq = ballRadius * ballRadius * 1.6f
-        val maxLeadInMisses = 10
-        val maxGapMisses = 4
+        // The aiming guide must begin immediately outside the cue ball.
+        // Large lead-in gaps let unrelated white UI/reticle marks win the 360° sweep.
+        val maxLeadInMisses = 2
+        val maxGapMisses = 2
 
         var started = false
         var whiteCount = 0
@@ -162,7 +164,7 @@ object WhiteAimLineDetector {
             distance += sampleStep
         }
 
-        if (!started || whiteCount < 6 || longestRun < 4) return null
+        if (!started || whiteCount < 8 || longestRun < 7) return null
         if (lastWhiteDistance < startDistance + ballRadius * 1.5f) return null
 
         val score = whiteCount + longestRun * 1.5f + lastWhiteDistance * 0.04f
