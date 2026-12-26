@@ -47,7 +47,7 @@ object WhiteAimLineDetector {
         var best: RayResult? = null
         // A small fan accommodates ball-center localization error without the
         // expensive 360-degree scan that previously missed the user's thin guide.
-        val offsets = floatArrayOf(-1.5f, -1f, -0.5f, 0f, 0.5f, 1f, 1.5f)
+        val offsets = FloatArray(25) { it * 1f - 12f }
 
         for (target in objectBalls) {
             val dx = target.x * w - cx
@@ -107,7 +107,7 @@ object WhiteAimLineDetector {
         val py = ux
         val targetAlong = targetDx * ux + targetDy * uy
         val targetOffset = abs(targetDx * uy - targetDy * ux)
-        if (targetAlong <= startDistance + 5f || targetOffset > targetRadius * 1.45f) return null
+        if (targetAlong <= startDistance + 5f || targetOffset > targetRadius * 1.95f) return null
         val targetEnd = targetAlong - targetRadius * 0.35f
         if (targetEnd <= startDistance + 5f) return null
 
@@ -164,10 +164,10 @@ object WhiteAimLineDetector {
         }
 
         if (whiteCount < 3 || longestRun < 2) return null
-        if (lastWhiteDistance < startDistance + 5f) return null
+        if (lastWhiteDistance < startDistance + 12f) return null
 
         val score = whiteCount * 2.0f + longestRun * 3.0f +
-            lastWhiteDistance * 0.01f - targetOffset * 0.8f
+            lastWhiteDistance * 0.01f - targetOffset * 1.35f
         return RayResult(angleDeg, lastWhiteDistance, targetAlong, score)
     }
 
