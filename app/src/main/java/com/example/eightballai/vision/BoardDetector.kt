@@ -267,8 +267,14 @@ object BoardDetector {
                 val analysis = analyzeBallInterior(bitmap, w, h, px, py, radPx, table, hsvBuffer)
                     ?: continue
 
-                // Reject empty felt circles and hollow aiming target rings.
-                if (analysis.feltFrac > 0.36f || analysis.innerFeltFrac > 0.42f) continue
+                // Reject empty felt circles and hollow aiming target rings, but preserve
+                // a strong white-ball candidate: perspective/center error can include
+                // some felt pixels around the cue ball in a live frame.
+                val cueLike = analysis.whiteFrac >= 0.44f &&
+                    analysis.colorFrac <= 0.20f && analysis.blackFrac <= 0.20f &&
+                    analysis.innerFeltFrac <= 0.32f
+                if ((analysis.feltFrac > 0.36f && !cueLike) ||
+                    analysis.innerFeltFrac > 0.42f) continue
 
                 val radiusFit = (1f - abs(radNorm - expectedNormRadius) / expectedNormRadius)
                     .coerceIn(0f, 1f)
@@ -517,9 +523,9 @@ object BoardDetector {
         // The in-game cue ball can contain a small logo/shadow and anti-aliased
         // edges. A strict 72% pure-white threshold was dropping it entirely.
         // Keep a conservative color/black limit so striped balls are not promoted.
-        val isCueCandidate = a.whiteFrac >= 0.54f &&
-            a.colorFrac <= 0.30f && a.blackFrac <= 0.24f &&
-            a.innerFeltFrac <= 0.30f
+        val isCueCandidate = a.whiteFrac >= 0.44f &&
+            a.colorFrac <= 0.20f && a.blackFrac <= 0.20f &&
+            a.innerFeltFrac <= 0.32f
         val cueScore = a.whiteFrac * 1.55f - a.colorFrac * 1.65f -
             a.blackFrac * 0.90f - a.feltFrac * 1.0f + edgeScore * 0.35f
 
