@@ -12,7 +12,13 @@ data class ShotRecommendation(
     val ghostY: Float,
     val angleDegrees: Double,
     val powerPercent: Int,
-    val score: Double
+    val score: Double,
+    val secondaryTarget: Ball? = null,
+    val secondaryX: Float? = null,
+    val secondaryY: Float? = null,
+    val spinX: Float = 0f,
+    val spinY: Float = 0f,
+    val confidence: Float = 0.5f
 )
 
 object AutoShotAssistant {
@@ -114,6 +120,74 @@ object AutoShotAssistant {
                 val blockers = objects.filter { it !== target }
                 val normalizedMode = shotMode.lowercase()
 
+                // Kiss/Combination: first object ball contacts a second legal object ball,
+                // which is aligned toward the selected pocket.
+                if (normalizedMode.contains("kiss") || normalizedMode.contains("combination")) {
+                    val secondCandidates = blockers.filter { second ->
+                        second.kind != "eight" || groupCleared
+                    }
+                    for (second in secondCandidates) {
+                        val chain = ShotSolver.combinationPath(
+                            tx, ty, second.x.toDouble(), second.y.toDouble(),
+                            pocket.x, pocket.y, workingBallRadius
+                        ) ?: continue
+                        val firstDx = chain.firstContactX - tx
+                        val firstDy = chain.firstContactY - ty
+                        val firstLen = hypot(firstDx, firstDy)
+                        if (firstLen < 1e-6) continue
+                        val ghostX = tx - firstDx / firstLen * workingBallRadius * 2.0
+                        val ghostY = ty - firstDy / firstLen * workingBallRadius * 2.0
+                        if (ghostX !in (left + workingBallRadius)..(right - workingBallRadius) ||
+                            ghostY !in (top + workingBallRadius)..(bottom - workingBallRadius)) continue
+                        val cueBlocked = objects.filter { it !== target && it !== second }.any { ball ->
+                            distanceToSegment(ball.x.toDouble(), ball.y.toDouble(),
+                                cue.x.toDouble(), cue.y.toDouble(), ghostX, ghostY) <
+                                (cue.radius + ball.radius).toDouble() * 1.2
+                        }
+                        val chainBlocked = objects.filter { it !== target && it !== second }.any { ball ->
+                            distanceToSegment(ball.x.toDouble(), ball.y.toDouble(),
+                                tx, ty, second.x.toDouble(), second.y.toDouble()) <
+                                (target.radius + ball.radius).toDouble() * 1.2 ||
+                            distanceToSegment(ball.x.toDouble(), ball.y.toDouble(),
+                                second.x.toDouble(), second.y.toDouble(), pocket.x, pocket.y) <
+                                (second.radius + ball.radius).toDouble() * 1.2
+                        }
+                        if (cueBlocked || chainBlocked) continue
+                        val cueDistance = hypot(ghostX - cue.x, ghostY - cue.y)
+                        val chainDistance = hypot(second.x - tx, second.y - ty) +
+                            hypot(pocket.x - second.x, pocket.y - second.y)
+                        val angle = Math.toDegrees(atan2(ghostY - cue.y, ghostX - cue.x))
+                        val cut = abs(Math.toDegrees(atan2(firstDy, firstDx) - atan2(ghostY - cue.y, ghostX - cue.x)))
+                            .coerceAtMost(180.0)
+                        val spin = ShotSolver.suggestSpin(cut, cueDistance + chainDistance)
+                        val secondaryScreen = perspectiveTable?.toScreenPoint(second.x, second.y)
+                        val pocketScreen = perspectiveTable?.toScreenPoint(pocket.x.toFloat(), pocket.y.toFloat())
+                        val ghostScreen = perspectiveTable?.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())
+                        val score = (cueDistance + chainDistance) * 100.0 + cut * 1.5 +
+                            (1.0 - chain.confidence) * 25.0
+                        candidates.add(
+                            ShotRecommendation(
+                                target = originalByAnalysisBall[target] ?: target,
+                                pocketName = pocket.name,
+                                pocketX = pocketScreen?.x ?: pocket.x.toFloat(),
+                                pocketY = pocketScreen?.y ?: pocket.y.toFloat(),
+                                ghostX = ghostScreen?.x ?: ghostX.toFloat(),
+                                ghostY = ghostScreen?.y ?: ghostY.toFloat(),
+                                angleDegrees = angle,
+                                powerPercent = ShotSolver.estimatePower(cueDistance + chainDistance, cut),
+                                score = score,
+                                secondaryTarget = originalByAnalysisBall[second] ?: second,
+                                secondaryX = secondaryScreen?.x ?: second.x,
+                                secondaryY = secondaryScreen?.y ?: second.y,
+                                spinX = spin.first,
+                                spinY = spin.second,
+                                confidence = chain.confidence
+                            )
+                        )
+                    }
+                    continue
+                }
+
                 // Bank/Trick modes solve the object-ball cushion route independently.
                 val objectRoute = if (normalizedMode.contains("bank") || normalizedMode.contains("trick")) {
                     ShotSolver.bestOneRailPath(tx, ty, pocket.x, pocket.y, bounds, 0.62f)
@@ -195,7 +269,13 @@ object AutoShotAssistant {
                         ghostY = ghostScreen?.y ?: ghostY.toFloat(),
                         angleDegrees = Math.toDegrees(atan2(shotY, shotX)),
                         powerPercent = power,
-                        score = score
+                        score = score,
+                        spinX = ShotSolver.suggestSpin(cutAngle, totalDistance).first,
+                        spinY = ShotSolver.suggestSpin(cutAngle, totalDistance).second,
+                        confidence = when {
+                            cueRoute != null || objectRoute != null -> 0.58f
+                            else -> 0.72f
+                        }
                     )
                 )
             }
