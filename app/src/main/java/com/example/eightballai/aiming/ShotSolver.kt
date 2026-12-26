@@ -206,7 +206,8 @@ object ShotSolver {
                 val projection = (ex * dx + ey * dy).coerceAtLeast(0.0)
                 val closestX = x + dx * projection
                 val closestY = y + dy * projection
-                if (projection <= tRail && hypot(closestX - endX, closestY - endY) <= tolerance) {
+                if (bounces >= 1 && projection <= tRail &&
+                    hypot(closestX - endX, closestY - endY) <= tolerance) {
                     points.add(endX to endY)
                     travelled += hypot(endX - x, endY - y)
                     val candidate = RailPath("multi", points.toList(), travelled, 0.48f)
