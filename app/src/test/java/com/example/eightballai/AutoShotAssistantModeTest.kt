@@ -96,4 +96,42 @@ class AutoShotAssistantModeTest {
         assertNotNull(recommendation!!.secondaryTarget)
     }
 
+    @Test
+    fun manualAimTargetIsNotReplacedByAnotherBall() {
+        val cue = Ball(0.20f, 0.50f, "cue")
+        val nearBall = Ball(0.43f, 0.50f, "solid", 0.009f, 0.95f)
+        val aimedBall = Ball(0.70f, 0.72f, "solid", 0.009f, 0.95f)
+        val recommendation = AutoShotAssistant.recommend(
+            listOf(cue, nearBall, aimedBall),
+            shotMode = "Direct shot",
+            preferredTarget = aimedBall
+        )
+        assertNotNull(recommendation)
+        assertEquals(aimedBall, recommendation!!.target)
+    }
+
+    @Test
+    fun invalidManuallyAimedBallDoesNotFallBackToAnotherTarget() {
+        val cue = Ball(0.20f, 0.50f, "cue")
+        val legal = Ball(0.45f, 0.50f, "solid", 0.009f, 0.95f)
+        val eight = Ball(0.70f, 0.72f, "eight", 0.009f, 0.95f)
+        val recommendation = AutoShotAssistant.recommend(
+            listOf(cue, legal, eight),
+            playerGroup = com.example.eightballai.aiming.GroupSelection.SOLIDS,
+            shotMode = "Direct shot",
+            preferredTarget = eight
+        )
+        assertNull(recommendation)
+    }
+
+    @Test
+    fun trickModeSearchesMultiRailRoute() {
+        val recommendation = AutoShotAssistant.recommend(
+            sampleBalls,
+            shotMode = "Trick shot"
+        )
+        // A trick route is only returned when both cue and object routes are clear.
+        assertNotNull("Expected a valid multi-rail route in the open test layout", recommendation)
+    }
+
 }
