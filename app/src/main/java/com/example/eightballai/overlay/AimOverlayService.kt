@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -323,23 +324,38 @@ class AimOverlayService : Service() {
                 tablePath.close()
 
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 8f
+                paint.strokeWidth = 3f
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.strokeJoin = Paint.Join.ROUND
                 paint.color = Color.argb(220, 87, 214, 160)
                 canvas.drawPath(tablePath, paint)
 
                 for (pocket in table.pockets) {
+                    val cx = mapX(pocket.x)
+                    val cy = mapY(pocket.y)
+                    val radius = (pocket.radius * frameW).coerceIn(14f, 34f)
+                    val bounds = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+                    val cutShape = Path()
+                    val topPocket = pocket.name.startsWith("top")
+                    val centerPocket = pocket.name.endsWith("center")
+                    val startAngle = when {
+                        centerPocket && topPocket -> 200f
+                        centerPocket -> 20f
+                        topPocket -> 225f
+                        else -> 45f
+                    }
+                    val sweepAngle = if (centerPocket) 140f else 90f
+                    cutShape.arcTo(bounds, startAngle, sweepAngle, true)
+                    val endAngle = startAngle + sweepAngle
+                    val endX = cx + kotlin.math.cos(Math.toRadians(endAngle.toDouble())).toFloat() * radius
+                    val endY = cy + kotlin.math.sin(Math.toRadians(endAngle.toDouble())).toFloat() * radius
+                    cutShape.lineTo(endX, endY)
+                    cutShape.close()
+
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = 2.5f
                     paint.color = Color.argb(185, 0, 230, 118)
-
-                    canvas.drawCircle(
-                        mapX(pocket.x),
-                        mapY(pocket.y),
-                        (pocket.radius * frameW).coerceIn(14f, 34f),
-                        paint
-                    )
+                    canvas.drawPath(cutShape, paint)
                 }
             }
 
