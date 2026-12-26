@@ -22,6 +22,14 @@ class PhysicsTest {
     }
 
     @Test
+    fun placementMustStayOnTheCloth() {
+        assertFalse(PoolTable.isFree(-0.01, 0.5, emptyList()))
+        assertFalse(PoolTable.isFree(1.0, 1.01, emptyList()))
+        assertFalse(PoolTable.isFree(0.01, 0.5, emptyList()))
+        assertTrue(PoolTable.isFree(0.5, 0.5, emptyList()))
+    }
+
+    @Test
     fun ballIsPottedAndLeavesTheTable() {
         val sim = run(listOf(PoolBall(CUE_ID, 1.1, 0.1), PoolBall(1, 1.5, 0.5)), 45.0, 0.4)
         assertEquals(listOf(1), sim.potted)
