@@ -239,20 +239,20 @@ object TableDetector {
             // Use the average lengths of the four perspective edges rather than the
             // axis-aligned bounding box. The bbox ratio changes with table tilt.
             val topEdgeLength = hypot(
-                (normCorners[1].x - normCorners[0].x) * fullW,
-                (normCorners[1].y - normCorners[0].y) * fullH
+                ((normCorners[1].x - normCorners[0].x) * fullW).toDouble(),
+                ((normCorners[1].y - normCorners[0].y) * fullH).toDouble()
             )
             val bottomEdgeLength = hypot(
-                (normCorners[2].x - normCorners[3].x) * fullW,
-                (normCorners[2].y - normCorners[3].y) * fullH
+                ((normCorners[2].x - normCorners[3].x) * fullW).toDouble(),
+                ((normCorners[2].y - normCorners[3].y) * fullH).toDouble()
             )
             val leftEdgeLength = hypot(
-                (normCorners[3].x - normCorners[0].x) * fullW,
-                (normCorners[3].y - normCorners[0].y) * fullH
+                ((normCorners[3].x - normCorners[0].x) * fullW).toDouble(),
+                ((normCorners[3].y - normCorners[0].y) * fullH).toDouble()
             )
             val rightEdgeLength = hypot(
-                (normCorners[2].x - normCorners[1].x) * fullW,
-                (normCorners[2].y - normCorners[1].y) * fullH
+                ((normCorners[2].x - normCorners[1].x) * fullW).toDouble(),
+                ((normCorners[2].y - normCorners[1].y) * fullH).toDouble()
             )
             val aspectRatio = ((topEdgeLength + bottomEdgeLength) * 0.5 /
                 ((leftEdgeLength + rightEdgeLength) * 0.5).coerceAtLeast(1.0)).toFloat()
