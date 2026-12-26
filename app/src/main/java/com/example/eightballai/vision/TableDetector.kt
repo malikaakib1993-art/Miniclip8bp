@@ -40,6 +40,8 @@ object TableDetector {
     private var missedFrames = 0
     private var pendingTable: TableGeometry? = null
     private var pendingTableFrames = 0
+    private var stableFrames = 0
+    private var geometryLocked = false
 
     @Synchronized
     fun reset() {
@@ -49,6 +51,8 @@ object TableDetector {
         missedFrames = 0
         pendingTable = null
         pendingTableFrames = 0
+        stableFrames = 0
+        geometryLocked = false
     }
 
     @Synchronized
@@ -79,6 +83,8 @@ object TableDetector {
             missedFrames = 0
             pendingTable = null
             pendingTableFrames = 0
+            stableFrames = 0
+            geometryLocked = false
             lastFrameW = fullW
             lastFrameH = fullH
         }
@@ -504,6 +510,8 @@ object TableDetector {
 
     private fun smoothWithCache(fresh: TableGeometry): TableGeometry {
         val prev = cachedTable ?: return fresh
+        // Freeze accepted corners after stable calibration for this capture session.
+        if (geometryLocked) return prev
         fun lerp(a: Float, b: Float) = a + (b - a) * SMOOTH_ALPHA
 
         // Corner order may rotate or reverse between frames. Test all 8
@@ -539,6 +547,17 @@ object TableDetector {
         }
         val maxCornerJump = cornerJumps.maxOrNull() ?: 0f
         val meanCornerJump = cornerJumps.average().toFloat()
+        if (maxCornerJump <= 0.0035f && meanCornerJump <= 0.0025f) {
+            stableFrames++
+            if (stableFrames >= 8) {
+                geometryLocked = true
+                pendingTable = null
+                pendingTableFrames = 0
+                return prev
+            }
+        } else {
+            stableFrames = 0
+        }
         val boundsJump = abs(fresh.left - prev.left) + abs(fresh.right - prev.right) +
             abs(fresh.top - prev.top) + abs(fresh.bottom - prev.bottom)
 
