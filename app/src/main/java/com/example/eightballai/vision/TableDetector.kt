@@ -236,7 +236,26 @@ object TableDetector {
             val top = normCorners.minOf { it.y }.coerceIn(0f, 1f)
             val right = normCorners.maxOf { it.x }.coerceIn(left + 0.05f, 1f)
             val bottom = normCorners.maxOf { it.y }.coerceIn(top + 0.05f, 1f)
-            val aspectRatio = (right - left) * fullW / (((bottom - top) * fullH).coerceAtLeast(1f))
+            // Use the average lengths of the four perspective edges rather than the
+            // axis-aligned bounding box. The bbox ratio changes with table tilt.
+            val topEdgeLength = hypot(
+                (normCorners[1].x - normCorners[0].x) * fullW,
+                (normCorners[1].y - normCorners[0].y) * fullH
+            )
+            val bottomEdgeLength = hypot(
+                (normCorners[2].x - normCorners[3].x) * fullW,
+                (normCorners[2].y - normCorners[3].y) * fullH
+            )
+            val leftEdgeLength = hypot(
+                (normCorners[3].x - normCorners[0].x) * fullW,
+                (normCorners[3].y - normCorners[0].y) * fullH
+            )
+            val rightEdgeLength = hypot(
+                (normCorners[2].x - normCorners[1].x) * fullW,
+                (normCorners[2].y - normCorners[1].y) * fullH
+            )
+            val aspectRatio = ((topEdgeLength + bottomEdgeLength) * 0.5 /
+                ((leftEdgeLength + rightEdgeLength) * 0.5).coerceAtLeast(1.0)).toFloat()
 
             // 6. Locate all 6 pockets relative to the detected corners and refine with dark-hole centroids.
             val pockets = detectPockets(gray, workW, workH, orderedCornersPx)
