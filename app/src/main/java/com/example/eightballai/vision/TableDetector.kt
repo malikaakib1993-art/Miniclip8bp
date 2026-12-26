@@ -115,6 +115,16 @@ object TableDetector {
             val felt = estimateFeltHsv(hsv, workW, workH)
                 ?: return handleMiss()
 
+            // Fixed calibration from the user's verified 2400x1080 MiniClip table.
+            // Coordinates describe ball-center contact limits at the cushion nose,
+            // so the board no longer grows/shrinks with noisy felt contours.
+            val calibrated = calibratedGeometry(fullW, fullH, felt)
+            cachedTable = calibrated
+            geometryLocked = true
+            stableFrames = 8
+            missedFrames = 0
+            return calibrated
+
             val hueTol = 14.0
             val satTol = 78.0
             val valTol = 85.0
@@ -283,6 +293,46 @@ object TableDetector {
             openKernel?.release()
             closeKernel?.release()
         }
+    }
+
+    private fun calibratedGeometry(
+        fullW: Int,
+        fullH: Int,
+        felt: FeltColor
+    ): TableGeometry {
+        val left = 470f / 2400f
+        val right = 1929f / 2400f
+        val top = 256f / 1080f
+        val bottom = 985f / 1080f
+        val corners = listOf(
+            Point2D(left, top),
+            Point2D(right, top),
+            Point2D(right, bottom),
+            Point2D(left, bottom)
+        )
+        val pockets = listOf(
+            PocketInfo("top_left", 448f / 2400f, 233f / 1080f, 0.0152f),
+            PocketInfo("top_center", 1200f / 2400f, 215f / 1080f, 0.0152f),
+            PocketInfo("top_right", 1950f / 2400f, 233f / 1080f, 0.0152f),
+            PocketInfo("bottom_left", 448f / 2400f, 1007f / 1080f, 0.0152f),
+            PocketInfo("bottom_center", 1200f / 2400f, 1024f / 1080f, 0.0152f),
+            PocketInfo("bottom_right", 1950f / 2400f, 1007f / 1080f, 0.0152f)
+        )
+        return TableGeometry(
+            left = left,
+            top = top,
+            right = right,
+            bottom = bottom,
+            corners = corners,
+            pockets = pockets,
+            orientationDeg = 0f,
+            aspectRatio = ((right - left) * fullW / ((bottom - top) * fullH)).coerceAtLeast(0.1f),
+            confidence = 0.96f,
+            isDynamic = false,
+            feltHue = felt.hue.toFloat(),
+            feltSat = felt.sat.toFloat(),
+            feltVal = felt.value.toFloat()
+        )
     }
 
     private data class FeltColor(val hue: Double, val sat: Double, val value: Double)
