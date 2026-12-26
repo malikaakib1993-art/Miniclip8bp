@@ -33,6 +33,110 @@ data class RailPath(
 
 object ShotSolver {
 
+    data class RestingPosition(
+        val kind: String,
+        val x: Double,
+        val y: Double
+    )
+
+    /**
+     * Approximate equal-mass ball collision simulation in unit table coordinates.
+     * Starts the cue ball along the selected aim ray, resolves ball/ball and rail
+     * impacts, and applies rolling friction until the balls settle.
+     * This is a visual estimate, not a game-physics guarantee.
+     */
+    fun predictRestingPositions(
+        balls: List<Ball>,
+        cueIndex: Int,
+        aimX: Double,
+        aimY: Double,
+        bounds: TableBounds = TableBounds(0.025, 0.975, 0.025, 0.975),
+        ballRadius: Double = 1.0 / 69.0,
+        initialSpeed: Double = 1.25
+    ): List<RestingPosition> {
+        if (cueIndex !in balls.indices || balls.size < 2) return emptyList()
+        val count = balls.size
+        val x = DoubleArray(count) { balls[it].x.toDouble() }
+        val y = DoubleArray(count) { balls[it].y.toDouble() }
+        val vx = DoubleArray(count)
+        val vy = DoubleArray(count)
+        val dx = aimX - x[cueIndex]
+        val dy = aimY - y[cueIndex]
+        val length = hypot(dx, dy)
+        if (length < 1e-6) return emptyList()
+        vx[cueIndex] = dx / length * initialSpeed.coerceIn(0.25, 2.2)
+        vy[cueIndex] = dy / length * initialSpeed.coerceIn(0.25, 2.2)
+
+        val radius = ballRadius.coerceIn(0.006, 0.025)
+        val diameter = radius * 2.0
+        val dt = 0.02
+        val friction = 0.82
+        val railLoss = 0.82
+        repeat(700) {
+            var moving = false
+            for (i in 0 until count) {
+                val speed = hypot(vx[i], vy[i])
+                if (speed > 0.008) {
+                    moving = true
+                    x[i] += vx[i] * dt
+                    y[i] += vy[i] * dt
+                    val nextSpeed = (speed - friction * dt).coerceAtLeast(0.0)
+                    val scale = if (speed > 1e-9) nextSpeed / speed else 0.0
+                    vx[i] *= scale
+                    vy[i] *= scale
+
+                    if (x[i] < bounds.left + radius) {
+                        x[i] = bounds.left + radius
+                        vx[i] = abs(vx[i]) * railLoss
+                    } else if (x[i] > bounds.right - radius) {
+                        x[i] = bounds.right - radius
+                        vx[i] = -abs(vx[i]) * railLoss
+                    }
+                    if (y[i] < bounds.top + radius) {
+                        y[i] = bounds.top + radius
+                        vy[i] = abs(vy[i]) * railLoss
+                    } else if (y[i] > bounds.bottom - radius) {
+                        y[i] = bounds.bottom - radius
+                        vy[i] = -abs(vy[i]) * railLoss
+                    }
+                } else {
+                    vx[i] = 0.0
+                    vy[i] = 0.0
+                }
+            }
+
+            // Equal-mass, near-elastic sphere collisions in the table plane.
+            for (i in 0 until count) {
+                for (j in i + 1 until count) {
+                    var cx = x[j] - x[i]
+                    var cy = y[j] - y[i]
+                    val distance = hypot(cx, cy)
+                    if (distance < diameter && distance > 1e-8) {
+                        val nx = cx / distance
+                        val ny = cy / distance
+                        val relative = (vx[i] - vx[j]) * nx + (vy[i] - vy[j]) * ny
+                        if (relative > 0.0) {
+                            vx[i] -= relative * nx
+                            vy[i] -= relative * ny
+                            vx[j] += relative * nx
+                            vy[j] += relative * ny
+                        }
+                        val overlap = (diameter - distance) * 0.505
+                        x[i] -= nx * overlap
+                        y[i] -= ny * overlap
+                        x[j] += nx * overlap
+                        y[j] += ny * overlap
+                    }
+                }
+            }
+            if (!moving && vx.all { abs(it) < 0.008 } && vy.all { abs(it) < 0.008 }) return@repeat
+        }
+        return balls.indices.map { i ->
+            RestingPosition(balls[i].kind, x[i], y[i])
+        }
+    }
+
+
     fun straight(cue: Ball, target: Ball, ballRadius: Double = 0.012): ShotGuide {
         val dx = (target.x - cue.x).toDouble()
         val dy = (target.y - cue.y).toDouble()
