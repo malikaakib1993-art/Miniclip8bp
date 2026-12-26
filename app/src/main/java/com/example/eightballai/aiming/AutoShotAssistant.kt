@@ -124,7 +124,11 @@ object AutoShotAssistant {
                 // which is aligned toward the selected pocket.
                 if (normalizedMode.contains("kiss") || normalizedMode.contains("combination")) {
                     val secondCandidates = blockers.filter { second ->
-                        second.kind != "eight" || groupCleared
+                        when (playerGroup) {
+                            GroupSelection.SOLIDS -> second.kind == "solid" || (groupCleared && second.kind == "eight")
+                            GroupSelection.STRIPES -> second.kind == "stripe" || (groupCleared && second.kind == "eight")
+                            else -> second.kind != "eight" || groupCleared
+                        }
                     }
                     for (second in secondCandidates) {
                         val chain = ShotSolver.combinationPath(
@@ -191,7 +195,7 @@ object AutoShotAssistant {
                 // Bank/Trick modes solve the object-ball cushion route independently.
                 val objectRoute = when {
                     normalizedMode.contains("trick") ->
-                        ShotSolver.multiRailPath(tx, ty, pocket.x, pocket.y, bounds, maxRails = 3)
+                        ShotSolver.multiRailPath(tx, ty, pocket.x, pocket.y, bounds, maxRails = 3, angleStepDegrees = 1.0)
                     normalizedMode.contains("bank") ->
                         ShotSolver.bestOneRailPath(tx, ty, pocket.x, pocket.y, bounds, 0.62f)
                     else -> null
@@ -218,7 +222,7 @@ object AutoShotAssistant {
                 // Kick/Cushion modes solve a cue-ball rail route to the ghost point.
                 val cueRoute = when {
                     normalizedMode.contains("trick") ->
-                        ShotSolver.multiRailPath(cueX, cueY, ghostX, ghostY, bounds, maxRails = 3)
+                        ShotSolver.multiRailPath(cueX, cueY, ghostX, ghostY, bounds, maxRails = 3, angleStepDegrees = 1.0)
                     normalizedMode.contains("kick") || normalizedMode.contains("cushion") ->
                         ShotSolver.bestOneRailPath(cueX, cueY, ghostX, ghostY, bounds, 0.58f)
                     else -> null
