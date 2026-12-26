@@ -242,7 +242,9 @@ object TableDetector {
             val pockets = detectPockets(gray, workW, workH, orderedCornersPx)
 
             val fillScore = (bestArea / (bbox.width.toDouble() * bbox.height.toDouble())).toFloat().coerceIn(0f, 1f)
-            val confidence = (fillScore * 0.45f + edgeScore * 0.35f + quadBonus + 0.15f).coerceIn(0f, 1f)
+            // Confidence must come from measured contour fill and actual cushion-edge
+            // support. Do not add fixed bonuses: they made weak quads report ~95%.
+            val confidence = (fillScore * 0.55f + edgeScore * 0.45f).coerceIn(0f, 1f)
 
             val detected = TableGeometry(
                 left = left,
