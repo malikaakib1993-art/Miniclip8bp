@@ -415,8 +415,21 @@ class AimOverlayService : Service() {
                     mapX(aimLine.endX),
                     mapY(aimLine.endY),
                     Color.CYAN,
-                    8f
+                    2.5f
                 )
+            }
+
+            val aimHitBall = aimLine?.let { ray ->
+                AutoShotAssistant.findTargetAlongAimLine(
+                    balls, ray.startX, ray.startY, ray.endX, ray.endY, frameW, frameH
+                )
+            }
+            if (aimLine != null) {
+                val hitLabel = aimHitBall?.let { "BALL HIT: " + it.kind.uppercase() } ?: "CLEAR: NO BALL IN LINE"
+                text(canvas, hitLabel, statusX, height - 125f,
+                    if (aimHitBall != null) Color.YELLOW else Color.GREEN, 20f)
+            } else {
+                text(canvas, "AIM CHECK: WAITING FOR GUIDELINE", statusX, height - 125f, Color.LTGRAY, 18f)
             }
 
             val selectedMode = ShotModeSelection.current
@@ -427,16 +440,9 @@ class AimOverlayService : Service() {
                 cachedGroup != selectedGroup ||
                 cachedGroupCleared != selectedGroupCleared
             ) {
-                val manualTarget = aimLine?.let { ray ->
-                    AutoShotAssistant.findTargetAlongAimLine(
-                        balls,
-                        ray.startX, ray.startY, ray.endX, ray.endY,
-                        frameW, frameH
-                    )
-                }
                 cachedRecommendation = AutoShotAssistant.recommend(
                     balls, selectedGroup, selectedGroupCleared, snapshot.table, selectedMode,
-                    preferredTarget = manualTarget
+                    preferredTarget = aimHitBall
                 )
                 cachedSnapshotTimestamp = snapshot.timestampMs
                 cachedMode = selectedMode
@@ -456,7 +462,7 @@ class AimOverlayService : Service() {
                     detectedBalls.firstOrNull { it.kind == BallKind.CUE }?.radius
                         ?: 0.0092f
                     ) * frameW
-                val corridorWidthPx = (cueRadiusPx * 2f).coerceIn(20f, 56f)
+                val corridorWidthPx = 2.5f
                 val rail = table?.let { tb ->
                     val l = tb.corners.minOf { it.x }
                     val r = tb.corners.maxOf { it.x }
