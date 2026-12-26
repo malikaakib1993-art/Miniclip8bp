@@ -49,7 +49,8 @@ object AutoShotAssistant {
         playerGroup: String = GroupSelection.UNKNOWN,
         groupCleared: Boolean = false,
         table: TableGeometry? = null,
-        shotMode: String = "Direct shot"
+        shotMode: String = "Direct shot",
+        preferredTarget: Ball? = null
     ): ShotRecommendation? {
         val perspectiveTable = table?.takeIf {
             it.isDynamic && it.confidence >= 0.45f && it.corners.size == 4
@@ -107,9 +108,21 @@ object AutoShotAssistant {
 
         if (objects.isEmpty()) return null
 
+        // A reliable target intersected by the game's own aiming ray takes
+        // priority over automatic scoring, but only when it is a legal ball
+        // for the currently selected group.
+        val preferred = preferredTarget?.let { requested ->
+            targetBalls.minByOrNull { candidate ->
+                hypot((candidate.x - requested.x).toDouble(), (candidate.y - requested.y).toDouble())
+            }?.takeIf { candidate ->
+                hypot((candidate.x - requested.x).toDouble(), (candidate.y - requested.y).toDouble()) < 0.012
+            }
+        }
+        val targetsToEvaluate = preferred?.let { listOf(it) } ?: targetBalls
+
         val candidates = mutableListOf<ShotRecommendation>()
 
-        for (target in targetBalls) {
+        for (target in targetsToEvaluate) {
             for (pocket in activePockets) {
                 val tx = target.x.toDouble()
                 val ty = target.y.toDouble()
@@ -295,6 +308,50 @@ object AutoShotAssistant {
         }
 
         return candidates.minByOrNull { it.score }
+    }
+
+    /**
+     * Finds the first object ball intersected by the user's visible in-game aim ray.
+     * Coordinates are normalized screen coordinates; distance is measured in pixels
+     * so portrait/landscape scaling does not distort the collision corridor.
+     */
+    fun findTargetAlongAimLine(
+        balls: List<Ball>,
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float,
+        frameWidth: Int,
+        frameHeight: Int
+    ): Ball? {
+        if (frameWidth <= 0 || frameHeight <= 0) return null
+        val ax = startX * frameWidth
+        val ay = startY * frameHeight
+        val dx = (endX - startX) * frameWidth
+        val dy = (endY - startY) * frameHeight
+        val lengthSquared = dx * dx + dy * dy
+        if (lengthSquared < 1f) return null
+
+        return balls.asSequence()
+            .filter { it.kind != "cue" }
+            .mapNotNull { ball ->
+                val bx = ball.x * frameWidth - ax
+                val by = ball.y * frameHeight - ay
+                val projection = (bx * dx + by * dy) / lengthSquared
+                if (projection < 0f || projection > 1.15f) return@mapNotNull null
+                val nearestX = ax + projection * dx
+                val nearestY = ay + projection * dy
+                val distance = hypot(
+                    (ball.x * frameWidth - nearestX).toDouble(),
+                    (ball.y * frameHeight - nearestY).toDouble()
+                ).toFloat()
+                val radiusPx = (ball.radius * min(frameWidth, frameHeight))
+                    .coerceIn(8f, 30f)
+                if (distance > radiusPx * 1.65f) return@mapNotNull null
+                Triple(ball, projection, distance)
+            }
+            .minByOrNull { it.second * lengthSquared + it.third * 0.01f }
+            ?.first
     }
 
     private fun distanceToSegment(
