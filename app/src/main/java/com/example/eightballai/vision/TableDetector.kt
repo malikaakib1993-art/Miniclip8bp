@@ -31,7 +31,8 @@ object TableDetector {
     private const val MAX_TABLE_AREA_FRAC = 0.88
     private const val MIN_ASPECT_RATIO = 1.45f
     private const val MAX_ASPECT_RATIO = 2.65f
-    private const val SMOOTH_ALPHA = 0.22f
+    // A low blend factor damps frame-to-frame contour jitter.
+    private const val SMOOTH_ALPHA = 0.10f
 
     private var cachedTable: TableGeometry? = null
     private var lastFrameW = 0
@@ -39,6 +40,8 @@ object TableDetector {
     private var missedFrames = 0
     private var pendingTable: TableGeometry? = null
     private var pendingTableFrames = 0
+    private var stableFrames = 0
+    private var geometryLocked = false
 
     @Synchronized
     fun reset() {
@@ -48,6 +51,8 @@ object TableDetector {
         missedFrames = 0
         pendingTable = null
         pendingTableFrames = 0
+        stableFrames = 0
+        geometryLocked = false
     }
 
     @Synchronized
@@ -78,6 +83,8 @@ object TableDetector {
             missedFrames = 0
             pendingTable = null
             pendingTableFrames = 0
+            stableFrames = 0
+            geometryLocked = false
             lastFrameW = fullW
             lastFrameH = fullH
         }
@@ -157,8 +164,11 @@ object TableDetector {
                 val ratio = bbox.width.toFloat() / bbox.height.toFloat()
                 if (ratio < MIN_ASPECT_RATIO || ratio > MAX_ASPECT_RATIO) continue
 
+                // Perspective-skewed felt can occupy less of its axis-aligned
+                // bounding box than a front-facing table. Keep a moderate lower
+                // bound; the convex-quad and contour-area checks below reject noise.
                 val fillRatio = area / (bbox.width.toDouble() * bbox.height.toDouble())
-                if (fillRatio < 0.72) continue
+                if (fillRatio < 0.62) continue
 
                 if (area > bestArea) {
                     bestArea = area
@@ -236,13 +246,34 @@ object TableDetector {
             val top = normCorners.minOf { it.y }.coerceIn(0f, 1f)
             val right = normCorners.maxOf { it.x }.coerceIn(left + 0.05f, 1f)
             val bottom = normCorners.maxOf { it.y }.coerceIn(top + 0.05f, 1f)
-            val aspectRatio = (right - left) * fullW / (((bottom - top) * fullH).coerceAtLeast(1f))
+            // Use the average lengths of the four perspective edges rather than the
+            // axis-aligned bounding box. The bbox ratio changes with table tilt.
+            val topEdgeLength = hypot(
+                ((normCorners[1].x - normCorners[0].x) * fullW).toDouble(),
+                ((normCorners[1].y - normCorners[0].y) * fullH).toDouble()
+            )
+            val bottomEdgeLength = hypot(
+                ((normCorners[2].x - normCorners[3].x) * fullW).toDouble(),
+                ((normCorners[2].y - normCorners[3].y) * fullH).toDouble()
+            )
+            val leftEdgeLength = hypot(
+                ((normCorners[3].x - normCorners[0].x) * fullW).toDouble(),
+                ((normCorners[3].y - normCorners[0].y) * fullH).toDouble()
+            )
+            val rightEdgeLength = hypot(
+                ((normCorners[2].x - normCorners[1].x) * fullW).toDouble(),
+                ((normCorners[2].y - normCorners[1].y) * fullH).toDouble()
+            )
+            val aspectRatio = ((topEdgeLength + bottomEdgeLength) * 0.5 /
+                ((leftEdgeLength + rightEdgeLength) * 0.5).coerceAtLeast(1.0)).toFloat()
 
             // 6. Locate all 6 pockets relative to the detected corners and refine with dark-hole centroids.
             val pockets = detectPockets(gray, workW, workH, orderedCornersPx)
 
             val fillScore = (bestArea / (bbox.width.toDouble() * bbox.height.toDouble())).toFloat().coerceIn(0f, 1f)
-            val confidence = (fillScore * 0.45f + edgeScore * 0.35f + quadBonus + 0.15f).coerceIn(0f, 1f)
+            // Confidence must come from measured contour fill and actual cushion-edge
+            // support. Do not add fixed bonuses: they made weak quads report ~95%.
+            val confidence = (fillScore * 0.55f + edgeScore * 0.45f).coerceIn(0f, 1f)
 
             val detected = TableGeometry(
                 left = left,
@@ -479,6 +510,8 @@ object TableDetector {
 
     private fun smoothWithCache(fresh: TableGeometry): TableGeometry {
         val prev = cachedTable ?: return fresh
+        // Freeze accepted corners after stable calibration for this capture session.
+        if (geometryLocked) return prev
         fun lerp(a: Float, b: Float) = a + (b - a) * SMOOTH_ALPHA
 
         // Corner order may rotate or reverse between frames. Test all 8
@@ -514,6 +547,17 @@ object TableDetector {
         }
         val maxCornerJump = cornerJumps.maxOrNull() ?: 0f
         val meanCornerJump = cornerJumps.average().toFloat()
+        if (maxCornerJump <= 0.0035f && meanCornerJump <= 0.0025f) {
+            stableFrames++
+            if (stableFrames >= 8) {
+                geometryLocked = true
+                pendingTable = null
+                pendingTableFrames = 0
+                return prev
+            }
+        } else {
+            stableFrames = 0
+        }
         val boundsJump = abs(fresh.left - prev.left) + abs(fresh.right - prev.right) +
             abs(fresh.top - prev.top) + abs(fresh.bottom - prev.bottom)
 
@@ -533,7 +577,7 @@ object TableDetector {
                 Float.POSITIVE_INFINITY
             }
 
-            if (repeatDistance < 0.012f) {
+            if (repeatDistance < 0.008f) {
                 pendingTableFrames++
                 pendingTable = fresh
             } else {
@@ -541,7 +585,7 @@ object TableDetector {
                 pendingTableFrames = 1
             }
 
-            if (pendingTableFrames < 3) return prev
+            if (pendingTableFrames < 6) return prev
             pendingTable = null
             pendingTableFrames = 0
         } else {
@@ -593,12 +637,10 @@ object TableDetector {
 
     private fun handleMiss(): TableGeometry? {
         missedFrames++
-        return if (missedFrames <= 4) {
-            cachedTable
-        } else {
-            cachedTable = null
-            null
-        }
+        // The physical table does not move during a capture session. Keep the
+        // last accepted geometry through temporary detection failures; reset()
+        // or a display-size change explicitly starts a new calibration session.
+        return cachedTable
     }
 
     /**
