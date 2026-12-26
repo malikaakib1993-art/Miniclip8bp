@@ -118,7 +118,10 @@ object AutoShotAssistant {
                 hypot((candidate.x - requested.x).toDouble(), (candidate.y - requested.y).toDouble()) < 0.012
             }
         }
-        val targetsToEvaluate = preferred?.let { listOf(it) } ?: targetBalls
+        // When the player has aimed at a specific ball, never silently replace it
+        // with an unrelated auto-selected target (including an illegal group ball).
+        if (preferredTarget != null && preferred == null) return null
+        val targetsToEvaluate = if (preferredTarget != null) listOfNotNull(preferred) else targetBalls
 
         val candidates = mutableListOf<ShotRecommendation>()
 
