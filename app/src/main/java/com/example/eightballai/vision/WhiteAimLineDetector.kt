@@ -67,7 +67,7 @@ object WhiteAimLineDetector {
             val res = traceRay(
                 bitmap, w, h, cx, cy, fineAngle,
                 startDistance, maxDistance, sampleStep,
-                objectBalls, ballRadius
+                objectBalls, ballRadius, table
             )
             if (res != null && res.score > best!!.score) {
                 best = res
