@@ -157,8 +157,11 @@ object TableDetector {
                 val ratio = bbox.width.toFloat() / bbox.height.toFloat()
                 if (ratio < MIN_ASPECT_RATIO || ratio > MAX_ASPECT_RATIO) continue
 
+                // Perspective-skewed felt can occupy less of its axis-aligned
+                // bounding box than a front-facing table. Keep a moderate lower
+                // bound; the convex-quad and contour-area checks below reject noise.
                 val fillRatio = area / (bbox.width.toDouble() * bbox.height.toDouble())
-                if (fillRatio < 0.72) continue
+                if (fillRatio < 0.62) continue
 
                 if (area > bestArea) {
                     bestArea = area
