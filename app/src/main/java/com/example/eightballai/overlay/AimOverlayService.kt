@@ -78,7 +78,7 @@ class AimOverlayService : Service() {
             y = prefs.getInt("button_y", 90).coerceAtLeast(0)
         }
         modeButton = Button(this).apply {
-            text = "SHOT: DIRECT"
+            text = "ANALYSIS: DIRECT"
             textSize = 11f
             var downRawX = 0f
             var downRawY = 0f
@@ -227,14 +227,13 @@ class AimOverlayService : Service() {
 
             val frameW = snapshot.frameWidth
             val frameH = snapshot.frameHeight
-            text(
-                canvas,
-                "DBG View:${width}x${height} Frame:${frameW}x${frameH} Loc:${screenLoc[0]},${screenLoc[1]}",
-                statusX,
-                statusY + 30f,
-                Color.YELLOW,
-                16f
-            )
+            // Reject stale frames so moving balls never leave misleading guides.
+            val frameAgeMs = System.currentTimeMillis() - snapshot.timestampMs
+            if (frameAgeMs > 1500L) {
+                text(canvas, "Frame is stale - waiting for fresh screen capture", statusX, statusY, Color.YELLOW, 20f)
+                postInvalidateDelayed(180)
+                return
+            }
 
             if ((width >= height) != (frameW >= frameH)) {
                 text(
@@ -368,7 +367,12 @@ class AimOverlayService : Service() {
                 )
             }
 
-            val recommendation = AutoShotAssistant.recommend(balls, GroupSelection.get(context), GroupSelection.isCleared(context), snapshot.table)
+            // Only recommend when table and cue-ball detection are reliable.
+            val reliableTable = snapshot.table?.confidence?.let { it >= 0.60f } == true
+            val reliableCue = detectedBalls.firstOrNull { it.kind == BallKind.CUE }?.confidence?.let { it >= 0.65f } == true
+            val recommendation = if (reliableTable && reliableCue) {
+                AutoShotAssistant.recommend(balls, GroupSelection.get(context), GroupSelection.isCleared(context), snapshot.table)
+            } else null
 
             if (recommendation != null) {
                 val cue = balls.firstOrNull { it.kind == "cue" }
@@ -510,7 +514,7 @@ class AimOverlayService : Service() {
             } else {
                 text(
                     canvas,
-                    "No clear direct pot candidate",
+                    if (!reliableTable) "Table confidence low - recalibrating" else if (!reliableCue) "Cue ball not confidently detected" else "No clear direct pot candidate",
                     statusX,
                     statusY + 88f,
                     Color.YELLOW,
