@@ -95,15 +95,20 @@ object TableDetector {
         // frame: table skins can be red, blue, green, etc. A fixed green HSV value
         // incorrectly classified red felt as a non-felt object during ball analysis.
         val calibrated = calibratedGeometry(fullW, fullH)
+        val rgb = Mat()
         val hsv = Mat()
         val felt = try {
-            Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGB2HSV)
+            // Utils.bitmapToMat() supplies an RGBA Mat for ARGB_8888 bitmaps.
+            // COLOR_RGB2HSV expects exactly 3 channels, so drop alpha first.
+            Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
+            Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV)
             estimateFeltHsv(hsv, fullW, fullH)
         } catch (e: Exception) {
             Log.w(TAG, "Felt color estimation failed; using fallback color", e)
             null
         } finally {
             hsv.release()
+            rgb.release()
         }
 
         val result = if (felt != null) {
