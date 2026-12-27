@@ -279,14 +279,6 @@ class AimOverlayService : Service() {
 
             val frameW = snapshot.frameWidth
             val frameH = snapshot.frameHeight
-            text(
-                canvas,
-                "DBG View:${width}x${height} Frame:${frameW}x${frameH} Loc:${screenLoc[0]},${screenLoc[1]}",
-                statusX,
-                statusY + 30f,
-                Color.YELLOW,
-                16f
-            )
 
             if ((width >= height) != (frameW >= frameH)) {
                 text(
@@ -309,7 +301,6 @@ class AimOverlayService : Service() {
             fun mapX(nx: Float): Float = nx * frameW * viewScaleX - screenLoc[0]
             fun mapY(ny: Float): Float = ny * frameH * viewScaleY - screenLoc[1]
 
-            text(canvas, LiveBoardState.captureStatus, statusX, statusY + 30f, Color.YELLOW, 16f)
 
             val table = snapshot.table
 
@@ -434,14 +425,6 @@ class AimOverlayService : Service() {
                     )
                 }
 
-                val tag =
-                    "${ball.kind.shortLabel}${if (ball.trackId > 0) ball.trackId else ""}"
-
-                labelPaint.color = Color.BLACK
-                canvas.drawText(tag, x + 1f, y - radius - 4f, labelPaint)
-
-                labelPaint.color = strokeColor
-                canvas.drawText(tag, x, y - radius - 5f, labelPaint)
             }
 
             val aimLine = snapshot.aimLine
@@ -454,7 +437,7 @@ class AimOverlayService : Service() {
                     mapX(aimLine.endX),
                     mapY(aimLine.endY),
                     Color.CYAN,
-                    2.5f
+                    5.5f
                 )
             }
 
@@ -597,10 +580,10 @@ class AimOverlayService : Service() {
                     val alpha = 95 + (2 - index) * 35
                     line(canvas, mapX(cueScreen.x), mapY(cueScreen.y),
                         mapX(ghostScreen.x), mapY(ghostScreen.y),
-                        Color.argb(alpha, 0, 220, 255), 1.6f)
+                        Color.argb(alpha, 0, 220, 255), 2.8f)
                     line(canvas, mapX(targetScreen.x), mapY(targetScreen.y),
                         mapX(pocketScreen.x), mapY(pocketScreen.y),
-                        Color.argb(alpha, 80, 255, 125), 1.6f)
+                        Color.argb(alpha, 80, 255, 125), 2.8f)
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = 1.5f
                     paint.color = Color.argb(alpha, 255, 80, 220)
@@ -616,14 +599,13 @@ class AimOverlayService : Service() {
                 cachedGroup != selectedGroup ||
                 cachedGroupCleared != selectedGroupCleared
             ) {
-                cachedRecommendation = if (aimHitBall != null) {
-                    AutoShotAssistant.recommend(
-                        balls, selectedGroup, selectedGroupCleared, snapshot.table, selectedMode,
-                        preferredTarget = aimHitBall
-                    )
-                } else {
-                    null
-                }
+                // Keep the player's visible aim target as first priority. If the
+                // white guide is temporarily not detected, still calculate a legal
+                // visual route from the available board rather than disabling all modes.
+                cachedRecommendation = AutoShotAssistant.recommend(
+                    balls, selectedGroup, selectedGroupCleared, snapshot.table, selectedMode,
+                    preferredTarget = aimHitBall
+                )
                 cachedSnapshotTimestamp = snapshot.timestampMs
                 cachedMode = selectedMode
                 cachedGroup = selectedGroup
@@ -642,7 +624,7 @@ class AimOverlayService : Service() {
                     detectedBalls.firstOrNull { it.kind == BallKind.CUE }?.radius
                         ?: 0.0092f
                     ) * frameW
-                val corridorWidthPx = 2.5f
+                val corridorWidthPx = 6f
                 val rail = table?.let { tb ->
                     val l = tb.corners.minOf { it.x }
                     val r = tb.corners.maxOf { it.x }
