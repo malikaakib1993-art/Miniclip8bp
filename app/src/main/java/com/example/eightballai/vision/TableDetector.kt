@@ -89,16 +89,38 @@ object TableDetector {
             lastFrameH = fullH
         }
 
-        // This game uses the London table asset supplied with the user's resource
-        // bundle. Its six pocket centers and cushion contact lines have been mapped
-        // to the user's 2400x1080 landscape capture. Reusing this immutable geometry
-        // avoids contour jitter and skips per-frame HSV/contour work entirely.
+        // The current gameplay screenshot confirms this table's calibrated cushion
+        // geometry at 1600x720 (the same normalized geometry as 2400x1080).
+        // Keep those stable coordinates, but estimate felt color from every captured
+        // frame: table skins can be red, blue, green, etc. A fixed green HSV value
+        // incorrectly classified red felt as a non-felt object during ball analysis.
         val calibrated = calibratedGeometry(fullW, fullH)
-        cachedTable = calibrated
+        val hsv = Mat()
+        val felt = try {
+            Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGBA2HSV)
+            estimateFeltHsv(hsv, fullW, fullH)
+        } catch (e: Exception) {
+            Log.w(TAG, "Felt color estimation failed; using fallback color", e)
+            null
+        } finally {
+            hsv.release()
+        }
+
+        val result = if (felt != null) {
+            calibrated.copy(
+                feltHue = felt.hue.toFloat(),
+                feltSat = felt.sat.toFloat(),
+                feltVal = felt.value.toFloat()
+            )
+        } else {
+            calibrated
+        }
+
+        cachedTable = result
         geometryLocked = true
         stableFrames = 8
         missedFrames = 0
-        return calibrated
+        return result
     }
 
     private fun calibratedGeometry(fullW: Int, fullH: Int): TableGeometry {
