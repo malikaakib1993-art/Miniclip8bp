@@ -103,20 +103,20 @@ object ShotSolver {
                     if (x[i] < bounds.left + radius) {
                         x[i] = bounds.left + radius
                         vx[i] = abs(vx[i]) * railLoss
-                        vy[i] += sideRailEffect * speed * 0.18
+                        if (i == cueIndex) vy[i] += sideRailEffect * speed * 0.18
                     } else if (x[i] > bounds.right - radius) {
                         x[i] = bounds.right - radius
                         vx[i] = -abs(vx[i]) * railLoss
-                        vy[i] -= sideRailEffect * speed * 0.18
+                        if (i == cueIndex) vy[i] -= sideRailEffect * speed * 0.18
                     }
                     if (y[i] < bounds.top + radius) {
                         y[i] = bounds.top + radius
                         vy[i] = abs(vy[i]) * railLoss
-                        vx[i] -= sideRailEffect * speed * 0.18
+                        if (i == cueIndex) vx[i] -= sideRailEffect * speed * 0.18
                     } else if (y[i] > bounds.bottom - radius) {
                         y[i] = bounds.bottom - radius
                         vy[i] = -abs(vy[i]) * railLoss
-                        vx[i] += sideRailEffect * speed * 0.18
+                        if (i == cueIndex) vx[i] += sideRailEffect * speed * 0.18
                     }
                 } else {
                     vx[i] = 0.0
@@ -142,8 +142,11 @@ object ShotSolver {
                             // Follow/draw changes cue-ball travel after object contact.
                             val tangentX = -ny
                             val tangentY = nx
-                            vx[i] += tangentX * followDrawEffect * speed * 0.22
-                            vy[i] += tangentY * followDrawEffect * speed * 0.22
+                            val cueSpeedAtContact = hypot(vx[cueIndex], vy[cueIndex])
+                            if (i == cueIndex) {
+                                vx[i] += tangentX * followDrawEffect * cueSpeedAtContact * 0.22
+                                vy[i] += tangentY * followDrawEffect * cueSpeedAtContact * 0.22
+                            }
                         }
                         val overlap = (diameter - distance) * 0.505
                         x[i] -= nx * overlap
