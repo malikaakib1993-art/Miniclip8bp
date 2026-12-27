@@ -528,7 +528,7 @@ class AimOverlayService : Service() {
                 }
                 val cueRadiusLocal = 1.0 / 69.0
                 val objectBalls = localByBall.filter { it.first.kind != "cue" }
-                val legalTargets = objectBalls.filter { (_, _) -> true }.filter { (ball, _) ->
+                val legalTargets = objectBalls.filter { (ball, _) ->
                     when (previewGroup) {
                         GroupSelection.SOLIDS -> ball.kind == "solid" || (previewCleared && ball.kind == "eight")
                         GroupSelection.STRIPES -> ball.kind == "stripe" || (previewCleared && ball.kind == "eight")
@@ -547,10 +547,10 @@ class AimOverlayService : Service() {
                     return kotlin.math.hypot(px - (ax + t * dx), py - (ay + t * dy))
                 }
                 data class PreviewPath(
-                    val cueStart: com.example.eightballai.vision.TablePoint,
-                    val ghost: com.example.eightballai.vision.TablePoint,
-                    val target: com.example.eightballai.vision.TablePoint,
-                    val pocket: com.example.eightballai.vision.TablePoint,
+                    val cueStart: com.example.eightballai.vision.Point2D,
+                    val ghost: com.example.eightballai.vision.Point2D,
+                    val target: com.example.eightballai.vision.Point2D,
+                    val pocket: com.example.eightballai.vision.Point2D,
                     val score: Double
                 )
                 val previews = mutableListOf<PreviewPath>()
@@ -567,7 +567,7 @@ class AimOverlayService : Service() {
                             val ghostY = targetLocal.y - uy * cueRadiusLocal * 2.0
                             if (ghostX !in 0.02..0.98 || ghostY !in 0.02..0.98) continue
                             val cueBlocked = objectBalls.any { (other, point) ->
-                                other.trackId != targetBall.trackId &&
+                                other !== targetBall &&
                                     segmentDistance(point.x.toDouble(), point.y.toDouble(),
                                         cueLocal.x.toDouble(), cueLocal.y.toDouble(), ghostX, ghostY) <
                                         cueRadiusLocal * 2.0
@@ -583,10 +583,8 @@ class AimOverlayService : Service() {
                             val cueDistance = kotlin.math.hypot(ghostX - cueLocal.x, ghostY - cueLocal.y)
                             val objectDistance = kotlin.math.hypot(pocketLocal.x - targetLocal.x, pocketLocal.y - targetLocal.y)
                             previews.add(
-                                PreviewPath(cueLocal, table.toTablePoint(
-                                    table.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())?.x ?: continue,
-                                    table.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())?.y ?: continue
-                                ) ?: continue, targetLocal, pocketLocal, cueDistance + objectDistance)
+                                PreviewPath(cueLocal, com.example.eightballai.vision.Point2D(ghostX.toFloat(), ghostY.toFloat()),
+                                    targetLocal, pocketLocal, cueDistance + objectDistance)
                             )
                         }
                     }
