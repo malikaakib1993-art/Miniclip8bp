@@ -515,6 +515,101 @@ class AimOverlayService : Service() {
                 text(canvas, "AIM CHECK: WAITING FOR GUIDELINE", statusX, height - 125f, Color.LTGRAY, 18f)
             }
 
+            // Multi-route preview: show a small set of clear direct-shot options
+            // at once, similar to the reference video. This remains visual guidance;
+            // it never sends input to the game.
+            val previewGroup = GroupSelection.get(context)
+            val previewCleared = GroupSelection.isCleared(context)
+            if (table != null && table.corners.size == 4 && balls.any { it.kind == "cue" }) {
+                val cueBall = balls.first { it.kind == "cue" }
+                val cueLocal = table.toTablePoint(cueBall.x, cueBall.y)
+                val localByBall = balls.mapNotNull { ball ->
+                    table.toTablePoint(ball.x, ball.y)?.let { local -> ball to local }
+                }
+                val cueRadiusLocal = 1.0 / 69.0
+                val objectBalls = localByBall.filter { it.first.kind != "cue" }
+                val legalTargets = objectBalls.filter { (_, _) -> true }.filter { (ball, _) ->
+                    when (previewGroup) {
+                        GroupSelection.SOLIDS -> ball.kind == "solid" || (previewCleared && ball.kind == "eight")
+                        GroupSelection.STRIPES -> ball.kind == "stripe" || (previewCleared && ball.kind == "eight")
+                        else -> ball.kind != "eight"
+                    }
+                }
+                val localPockets = table.pockets.mapNotNull { pocket ->
+                    table.toTablePoint(pocket.x, pocket.y)?.let { pocket to it }
+                }
+                fun segmentDistance(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
+                    val dx = bx - ax
+                    val dy = by - ay
+                    val len2 = dx * dx + dy * dy
+                    val t = if (len2 <= 1e-9) 0.0 else
+                        (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0.0, 1.0)
+                    return kotlin.math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+                }
+                data class PreviewPath(
+                    val cueStart: com.example.eightballai.vision.TablePoint,
+                    val ghost: com.example.eightballai.vision.TablePoint,
+                    val target: com.example.eightballai.vision.TablePoint,
+                    val pocket: com.example.eightballai.vision.TablePoint,
+                    val score: Double
+                )
+                val previews = mutableListOf<PreviewPath>()
+                if (cueLocal != null) {
+                    for ((targetBall, targetLocal) in legalTargets) {
+                        for ((_, pocketLocal) in localPockets) {
+                            val dx = pocketLocal.x - targetLocal.x
+                            val dy = pocketLocal.y - targetLocal.y
+                            val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble())
+                            if (len < 1e-4) continue
+                            val ux = dx / len
+                            val uy = dy / len
+                            val ghostX = targetLocal.x - ux * cueRadiusLocal * 2.0
+                            val ghostY = targetLocal.y - uy * cueRadiusLocal * 2.0
+                            if (ghostX !in 0.02..0.98 || ghostY !in 0.02..0.98) continue
+                            val cueBlocked = objectBalls.any { (other, point) ->
+                                other.trackId != targetBall.trackId &&
+                                    segmentDistance(point.x.toDouble(), point.y.toDouble(),
+                                        cueLocal.x.toDouble(), cueLocal.y.toDouble(), ghostX, ghostY) <
+                                        cueRadiusLocal * 2.0
+                            }
+                            val objectBlocked = objectBalls.any { (other, point) ->
+                                other.trackId != targetBall.trackId &&
+                                    segmentDistance(point.x.toDouble(), point.y.toDouble(),
+                                        targetLocal.x.toDouble(), targetLocal.y.toDouble(),
+                                        pocketLocal.x.toDouble(), pocketLocal.y.toDouble()) <
+                                        cueRadiusLocal * 2.0
+                            }
+                            if (cueBlocked || objectBlocked) continue
+                            val cueDistance = kotlin.math.hypot(ghostX - cueLocal.x, ghostY - cueLocal.y)
+                            val objectDistance = kotlin.math.hypot(pocketLocal.x - targetLocal.x, pocketLocal.y - targetLocal.y)
+                            previews.add(
+                                PreviewPath(cueLocal, table.toTablePoint(
+                                    table.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())?.x ?: continue,
+                                    table.toScreenPoint(ghostX.toFloat(), ghostY.toFloat())?.y ?: continue
+                                ) ?: continue, targetLocal, pocketLocal, cueDistance + objectDistance)
+                            )
+                        }
+                    }
+                }
+                previews.sortedBy { it.score }.take(3).forEachIndexed { index, route ->
+                    val ghostScreen = table.toScreenPoint(route.ghost.x, route.ghost.y) ?: return@forEachIndexed
+                    val targetScreen = table.toScreenPoint(route.target.x, route.target.y) ?: return@forEachIndexed
+                    val pocketScreen = table.toScreenPoint(route.pocket.x, route.pocket.y) ?: return@forEachIndexed
+                    val cueScreen = table.toScreenPoint(route.cueStart.x, route.cueStart.y) ?: return@forEachIndexed
+                    val alpha = 95 + (2 - index) * 35
+                    line(canvas, mapX(cueScreen.x), mapY(cueScreen.y),
+                        mapX(ghostScreen.x), mapY(ghostScreen.y),
+                        Color.argb(alpha, 0, 220, 255), 1.6f)
+                    line(canvas, mapX(targetScreen.x), mapY(targetScreen.y),
+                        mapX(pocketScreen.x), mapY(pocketScreen.y),
+                        Color.argb(alpha, 80, 255, 125), 1.6f)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 1.5f
+                    paint.color = Color.argb(alpha, 255, 80, 220)
+                    canvas.drawCircle(mapX(ghostScreen.x), mapY(ghostScreen.y), 5f, paint)
+                }
+            }
+
             val selectedMode = ShotModeSelection.current
             val selectedGroup = GroupSelection.get(context)
             val selectedGroupCleared = GroupSelection.isCleared(context)
