@@ -141,7 +141,7 @@ object AutoShotAssistant {
 
                 // Kiss/Combination: first object ball contacts a second legal object ball,
                 // which is aligned toward the selected pocket.
-                if (normalizedMode.contains("kiss") || normalizedMode.contains("combination")) {
+                if (normalizedMode.contains("kiss") || normalizedMode.contains("combination") || normalizedMode.contains("carom")) {
                     val secondCandidates = blockers.filter { second ->
                         when (playerGroup) {
                             GroupSelection.SOLIDS -> second.kind == "solid" || (groupCleared && second.kind == "eight")
@@ -214,14 +214,17 @@ object AutoShotAssistant {
 
                 // Bank/Trick modes solve the object-ball cushion route independently.
                 val objectRoute = when {
+                    normalizedMode.contains("double bank") ->
+                        ShotSolver.multiRailPath(tx, ty, pocket.x, pocket.y, bounds,
+                            maxRails = 3, angleStepDegrees = 0.5, minRails = 2)
                     normalizedMode.contains("trick") ->
-                        ShotSolver.multiRailPath(tx, ty, pocket.x, pocket.y, bounds, maxRails = 3, angleStepDegrees = 1.0)
+                        ShotSolver.multiRailPath(tx, ty, pocket.x, pocket.y, bounds, maxRails = 3, angleStepDegrees = 0.5)
                             ?: ShotSolver.bestOneRailPath(tx, ty, pocket.x, pocket.y, bounds, 0.48f)
                     normalizedMode.contains("bank") ->
                         ShotSolver.bestOneRailPath(tx, ty, pocket.x, pocket.y, bounds, 0.62f)
                     else -> null
                 }
-                if ((normalizedMode.contains("bank") || normalizedMode.contains("trick")) && objectRoute == null) continue
+                if ((normalizedMode.contains("bank") || normalizedMode.contains("trick") || normalizedMode.contains("double bank")) && objectRoute == null) continue
                 val objectPath = objectRoute?.points ?: listOf(tx to ty, pocket.x to pocket.y)
                 val objectFirst = objectPath.getOrElse(1) { objectPath.last() }
                 val objectDx = objectFirst.first - tx
@@ -243,7 +246,7 @@ object AutoShotAssistant {
                 // Kick/Cushion modes solve a cue-ball rail route to the ghost point.
                 val cueRoute = when {
                     normalizedMode.contains("trick") ->
-                        ShotSolver.multiRailPath(cueX, cueY, ghostX, ghostY, bounds, maxRails = 3, angleStepDegrees = 1.0)
+                        ShotSolver.multiRailPath(cueX, cueY, ghostX, ghostY, bounds, maxRails = 3, angleStepDegrees = 0.5)
                             ?: ShotSolver.bestOneRailPath(cueX, cueY, ghostX, ghostY, bounds, 0.48f)
                     normalizedMode.contains("kick") || normalizedMode.contains("cushion") ->
                         ShotSolver.bestOneRailPath(cueX, cueY, ghostX, ghostY, bounds, 0.58f)
