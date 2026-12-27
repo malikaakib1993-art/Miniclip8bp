@@ -1,34 +1,29 @@
-# 8 Ball Pool AI (Android starter)
+# 8 Ball Pool AI
 
-A GitHub-ready Kotlin Android companion project for visual pool-shot analysis and offline practice.
+Android app (Kotlin) for practising pool offline, with an experimental screen overlay.
 
-## Current implementation
-- Android app shell and overlay permission flow.
-- Floating transparent aim-guide overlay with a sample table/trajectory.
-- Starter color-based board candidate detector (`BoardDetector`).
-- Geometry helpers for straight, bank, kick and spin-offset guides.
-- Offline practice screen with example calculations.
+## Offline practice
+- Pool table with collisions, cushions, friction and pockets.
+- Spin: follow, draw, left and right. Drag the dot on the white ball.
+- Aim and ball path preview that uses the same simulation as the real shot.
+- Practice bot with three levels.
+- Shot finder for straight, bank, double bank, kick, cushion and trick shots. It only reads the app's own practice table.
+- Two saved positions to practise from.
+- 2 Players: solids and stripes, turns, fouls with ball in hand, and win or loss on the 8-ball. Pockets are not called.
 
-## Important implementation boundary
-This project does **not** read, dump, inject into, or modify MiniClip/8 Ball Pool process memory, nor bypass game protections. It is designed as a screen-analysis companion. Live screen capture requires an explicit Android MediaProjection consent flow; the current build deliberately ships a sample overlay and detector API rather than silently capturing the screen.
+## Overlay (experimental)
+Finds the table and balls on the screen, outlines them and suggests shots. It asks for Android's overlay and screen capture permissions.
+
+The overlay and the capture are locked while the phone has an internet connection, because helping in an online match is unfair to the other player and can get an account banned. "Stop Floating Aim Guide" on the main screen turns the overlay off.
+
+The app does not read or change any other app's memory.
 
 ## Build
-1. Install Android Studio (or use GitHub Codespaces/another Gradle environment).
-2. Open this repository as a Gradle project.
-3. Use JDK 17 and Android SDK 35.
-4. Build with `./gradlew assembleDebug` (add the Gradle wrapper from Android Studio if absent).
-5. Install `app/build/outputs/apk/debug/app-debug.apk`.
+Every push to `main` builds an APK in GitHub Actions. To build it yourself, use JDK 17 and Android SDK 35:
 
-## Next engineering steps
-1. Add a foreground MediaProjection service and ImageReader frame pipeline after the Android consent dialog.
-2. Replace the heuristic detector with table-region segmentation + circularity checks and temporal tracking.
-3. Add manual correction handles for cue/object ball identity, because visual-only detection is uncertain on animations, shadows and overlapping balls.
-4. Add collision simulation with ball radius, friction, restitution, spin transfer and pocket geometry.
-5. Calibrate table bounds and screen scaling for each device orientation/resolution.
+    ./gradlew testDebugUnitTest assembleDebug
 
-## Permissions
-- `SYSTEM_ALERT_WINDOW`: user-approved floating overlay.
-- Screen capture: not currently requested; must be granted explicitly by the user through Android's system dialog when implemented.
+To let new APKs install over old ones, set the repository secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` (key alias `eightballai`).
 
 ## License
 MIT
