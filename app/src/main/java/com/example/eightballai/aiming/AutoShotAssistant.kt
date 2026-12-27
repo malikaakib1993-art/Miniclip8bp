@@ -216,6 +216,7 @@ object AutoShotAssistant {
                 val objectRoute = when {
                     normalizedMode.contains("trick") ->
                         ShotSolver.multiRailPath(tx, ty, pocket.x, pocket.y, bounds, maxRails = 3, angleStepDegrees = 1.0)
+                            ?: ShotSolver.bestOneRailPath(tx, ty, pocket.x, pocket.y, bounds, 0.48f)
                     normalizedMode.contains("bank") ->
                         ShotSolver.bestOneRailPath(tx, ty, pocket.x, pocket.y, bounds, 0.62f)
                     else -> null
@@ -243,6 +244,7 @@ object AutoShotAssistant {
                 val cueRoute = when {
                     normalizedMode.contains("trick") ->
                         ShotSolver.multiRailPath(cueX, cueY, ghostX, ghostY, bounds, maxRails = 3, angleStepDegrees = 1.0)
+                            ?: ShotSolver.bestOneRailPath(cueX, cueY, ghostX, ghostY, bounds, 0.48f)
                     normalizedMode.contains("kick") || normalizedMode.contains("cushion") ->
                         ShotSolver.bestOneRailPath(cueX, cueY, ghostX, ghostY, bounds, 0.58f)
                     else -> null
