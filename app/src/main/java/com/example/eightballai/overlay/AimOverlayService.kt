@@ -688,6 +688,10 @@ class AimOverlayService : Service() {
                         start.x.toDouble(), start.y.toDouble(),
                         end.x.toDouble(), end.y.toDouble(),
                         TableBounds(0.0, 1.0, 0.0, 1.0), 3
+                    ) ?: ShotSolver.bestOneRailPath(
+                        start.x.toDouble(), start.y.toDouble(),
+                        end.x.toDouble(), end.y.toDouble(),
+                        TableBounds(0.0, 1.0, 0.0, 1.0), 0.48f
                     ) ?: return
                     val points = route.points.mapNotNull { p ->
                         tb.toScreenPoint(p.first.toFloat(), p.second.toFloat())
