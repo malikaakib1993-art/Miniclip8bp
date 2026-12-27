@@ -453,11 +453,20 @@ class AimOverlayService : Service() {
                 val aimPoint = table.toTablePoint(aimLine.endX, aimLine.endY)
                 if (localBallsOrNull.all { it != null } && cueIndex >= 0 && aimPoint != null) {
                     val localBalls = localBallsOrNull.filterNotNull()
+                    val cueLocal = localBalls[cueIndex]
+                    val aimDistance = kotlin.math.hypot(
+                        (aimPoint.x - cueLocal.x).toDouble(),
+                        (aimPoint.y - cueLocal.y).toDouble()
+                    )
+                    val powerEstimate = ShotSolver.estimatePower(aimDistance, 0.0)
+                    val autoSpin = ShotSolver.suggestSpin(0.0, aimDistance)
                     ShotSolver.predictRestingPositions(
                         localBalls, cueIndex, aimPoint.x.toDouble(), aimPoint.y.toDouble(),
                         TableBounds(0.0, 1.0, 0.0, 1.0),
                         ballRadius = 1.0 / 69.0,
-                        initialSpeed = 1.25
+                        powerPercent = powerEstimate,
+                        spinX = autoSpin.first.toDouble(),
+                        spinY = autoSpin.second.toDouble()
                     ).mapIndexedNotNull { index, stop ->
                         val start = localBalls[index]
                         val moved = kotlin.math.hypot(stop.x - start.x, stop.y - start.y) > 0.012
