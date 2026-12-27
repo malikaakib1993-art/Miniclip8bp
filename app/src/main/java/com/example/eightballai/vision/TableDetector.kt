@@ -97,7 +97,7 @@ object TableDetector {
         val calibrated = calibratedGeometry(fullW, fullH)
         val hsv = Mat()
         val felt = try {
-            Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGBA2HSV)
+            Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGB2HSV)
             estimateFeltHsv(hsv, fullW, fullH)
         } catch (e: Exception) {
             Log.w(TAG, "Felt color estimation failed; using fallback color", e)
