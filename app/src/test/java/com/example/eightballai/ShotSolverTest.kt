@@ -71,6 +71,28 @@ class ShotSolverTest {
         assertTrue(chain.confidence in 0f..1f)
     }
 
+
+    @Test
+    fun higherPowerProducesLongerCueBallTravelEstimate() {
+        val balls = listOf(
+            com.example.eightballai.aiming.Ball(0.2f, 0.5f, "cue"),
+            com.example.eightballai.aiming.Ball(0.8f, 0.8f, "solid")
+        )
+        val low = ShotSolver.predictRestingPositions(
+            balls, 0, 1.0, 0.5,
+            TableBounds(0.0, 1.0, 0.0, 1.0),
+            powerPercent = 20
+        ).first { it.kind == "cue" }
+        val high = ShotSolver.predictRestingPositions(
+            balls, 0, 1.0, 0.5,
+            TableBounds(0.0, 1.0, 0.0, 1.0),
+            powerPercent = 90
+        ).first { it.kind == "cue" }
+        val lowTravel = kotlin.math.hypot(low.x - 0.2, low.y - 0.5)
+        val highTravel = kotlin.math.hypot(high.x - 0.2, high.y - 0.5)
+        assertTrue("Higher power should produce a longer estimated travel path", highTravel > lowTravel)
+    }
+
     @Test
     fun spinSuggestionRemainsBounded() {
         val spin = ShotSolver.suggestSpin(45.0, 0.5)
