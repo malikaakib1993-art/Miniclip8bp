@@ -128,7 +128,8 @@ class AimOverlayService : Service() {
                 val menu = PopupMenu(this@AimOverlayService, view)
                 val modes = listOf(
                     "Direct shot", "Bank shot", "Kick shot", "Cushion shot",
-                    "Trick shot", "Kiss shot", "Combination shot"
+                    "Trick shot", "Kiss shot", "Combination shot",
+                    "Double bank shot", "Carom shot"
                 )
                 modes.forEachIndexed { index, title ->
                     menu.menu.add(0, index, index, title)
@@ -141,7 +142,7 @@ class AimOverlayService : Service() {
                 menu.menu.add(1, 105, 105, "Reset group cleared")
                 menu.setOnMenuItemClickListener { item ->
                     when (item.itemId) {
-                        in 0..6 -> {
+                        in 0..8 -> {
                             val selected = modes[item.itemId]
                             ShotModeSelection.current = selected
                             updateControlLabel()
@@ -744,7 +745,11 @@ class AimOverlayService : Service() {
                             drawMultiRailPath(cue.x,cue.y,recommendation.ghostX,recommendation.ghostY,Color.CYAN,corridorWidthPx)
                             drawMultiRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,Color.GREEN,corridorWidthPx)
                         }
-                        "Kiss shot", "Combination shot" -> {
+                        "Double bank shot" -> {
+                            line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,corridorWidthPx)
+                            drawMultiRailPath(target.x,target.y,recommendation.pocketX,recommendation.pocketY,Color.GREEN,corridorWidthPx)
+                        }
+                        "Kiss shot", "Combination shot", "Carom shot" -> {
                             line(canvas,mapX(cue.x),mapY(cue.y),mapX(recommendation.ghostX),mapY(recommendation.ghostY),Color.CYAN,corridorWidthPx)
                             val secondary = recommendation.secondaryTarget
                             if (secondary != null) {
