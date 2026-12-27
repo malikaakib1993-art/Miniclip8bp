@@ -298,7 +298,8 @@ object ShotSolver {
         bounds: TableBounds = TableBounds(),
         maxRails: Int = 3,
         tolerance: Double = 0.018,
-        angleStepDegrees: Double = 0.25
+        angleStepDegrees: Double = 0.25,
+        minRails: Int = 1
     ): RailPath? {
         if (startX !in bounds.left..bounds.right || endX !in bounds.left..bounds.right ||
             startY !in bounds.top..bounds.bottom || endY !in bounds.top..bounds.bottom) return null
@@ -337,7 +338,7 @@ object ShotSolver {
                 val projection = (ex * dx + ey * dy).coerceAtLeast(0.0)
                 val closestX = x + dx * projection
                 val closestY = y + dy * projection
-                if (bounces >= 1 && projection <= tRail &&
+                if (bounces >= minRails.coerceIn(1, maxBounces) && projection <= tRail &&
                     hypot(closestX - endX, closestY - endY) <= tolerance) {
                     points.add(endX to endY)
                     travelled += hypot(endX - x, endY - y)
