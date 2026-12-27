@@ -12,7 +12,7 @@ permissions:
 jobs:
   emulator-smoke-test:
     name: Install and launch on Android Emulator
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
 
     steps:
@@ -35,6 +35,9 @@ jobs:
 
       - name: Run app on Android 15 emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub-hosted Linux runners may not expose KVM; explicitly permit QEMU TCG.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis
