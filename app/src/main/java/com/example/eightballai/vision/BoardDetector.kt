@@ -137,17 +137,26 @@ object BoardDetector {
                 val radiusPx = ball.radius * canonicalW
                 pointInput.fromArray(
                     Point(cx.toDouble(), cy.toDouble()),
-                    Point((cx + radiusPx).toDouble(), cy.toDouble())
+                    Point((cx + radiusPx).toDouble(), cy.toDouble()),
+                    Point(cx.toDouble(), (cy + radiusPx).toDouble())
                 )
                 Core.perspectiveTransform(pointInput, pointOutput, inverse)
                 val points = pointOutput.toArray()
-                if (points.size != 2) continue
+                if (points.size != 3) continue
                 val screenX = points[0].x / w
                 val screenY = points[0].y / h
-                val screenRadius = kotlin.math.hypot(
+                // A perspective transform can stretch a ball differently along X and Y.
+                // Measure both local radius vectors and use their geometric mean so
+                // the overlay circle does not grow/shrink based on only one axis.
+                val radiusX = kotlin.math.hypot(
                     points[1].x - points[0].x,
                     points[1].y - points[0].y
                 ) / w
+                val radiusY = kotlin.math.hypot(
+                    points[2].x - points[0].x,
+                    points[2].y - points[0].y
+                ) / w
+                val screenRadius = kotlin.math.sqrt((radiusX * radiusY).coerceAtLeast(0.0))
                 if (screenX !in 0.0..1.0 || screenY !in 0.0..1.0) continue
                 mapped.add(
                     ball.copy(
@@ -267,8 +276,14 @@ object BoardDetector {
                 val analysis = analyzeBallInterior(bitmap, w, h, px, py, radPx, table, hsvBuffer)
                     ?: continue
 
-                // Reject empty felt circles and hollow aiming target rings.
-                if (analysis.feltFrac > 0.36f || analysis.innerFeltFrac > 0.42f) continue
+                // Reject empty felt circles and hollow aiming target rings, but preserve
+                // a strong white-ball candidate: perspective/center error can include
+                // some felt pixels around the cue ball in a live frame.
+                val cueLike = analysis.whiteFrac >= 0.44f &&
+                    analysis.colorFrac <= 0.20f && analysis.blackFrac <= 0.20f &&
+                    analysis.innerFeltFrac <= 0.32f
+                if ((analysis.feltFrac > 0.36f && !cueLike) ||
+                    analysis.innerFeltFrac > 0.42f) continue
 
                 val radiusFit = (1f - abs(radNorm - expectedNormRadius) / expectedNormRadius)
                     .coerceIn(0f, 1f)
@@ -514,8 +529,14 @@ object BoardDetector {
 
         // Cue ball must be predominantly pure white with minimal colored pixels.
         // This prevents striped balls (large white area + colored band) from beating the cue ball.
-        val isCueCandidate = a.whiteFrac >= 0.72f && a.colorFrac <= 0.14f && a.blackFrac <= 0.14f
-        val cueScore = a.whiteFrac * 1.35f - a.colorFrac * 1.4f - a.feltFrac * 0.8f + edgeScore * 0.25f
+        // The in-game cue ball can contain a small logo/shadow and anti-aliased
+        // edges. A strict 72% pure-white threshold was dropping it entirely.
+        // Keep a conservative color/black limit so striped balls are not promoted.
+        val isCueCandidate = a.whiteFrac >= 0.44f &&
+            a.colorFrac <= 0.20f && a.blackFrac <= 0.20f &&
+            a.innerFeltFrac <= 0.32f
+        val cueScore = a.whiteFrac * 1.55f - a.colorFrac * 1.65f -
+            a.blackFrac * 0.90f - a.feltFrac * 1.0f + edgeScore * 0.35f
 
         val isEightCandidate = a.blackFrac >= 0.42f && a.colorFrac <= 0.24f
         val eightScore = a.blackFrac * 1.3f - a.colorFrac * 0.9f + edgeScore * 0.25f

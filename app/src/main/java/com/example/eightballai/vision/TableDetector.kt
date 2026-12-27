@@ -31,7 +31,8 @@ object TableDetector {
     private const val MAX_TABLE_AREA_FRAC = 0.88
     private const val MIN_ASPECT_RATIO = 1.45f
     private const val MAX_ASPECT_RATIO = 2.65f
-    private const val SMOOTH_ALPHA = 0.22f
+    // A low blend factor damps frame-to-frame contour jitter.
+    private const val SMOOTH_ALPHA = 0.10f
 
     private var cachedTable: TableGeometry? = null
     private var lastFrameW = 0
@@ -39,6 +40,8 @@ object TableDetector {
     private var missedFrames = 0
     private var pendingTable: TableGeometry? = null
     private var pendingTableFrames = 0
+    private var stableFrames = 0
+    private var geometryLocked = false
 
     @Synchronized
     fun reset() {
@@ -48,6 +51,8 @@ object TableDetector {
         missedFrames = 0
         pendingTable = null
         pendingTableFrames = 0
+        stableFrames = 0
+        geometryLocked = false
     }
 
     @Synchronized
@@ -71,215 +76,101 @@ object TableDetector {
 
     @Synchronized
     fun detectFromRgba(rgba: Mat, fullW: Int, fullH: Int): TableGeometry? {
-        if (fullW < fullH || rgba.empty()) return null
+        if (fullW < fullH || fullW <= 0 || fullH <= 0 || rgba.empty()) return null
 
         if (lastFrameW != fullW || lastFrameH != fullH) {
             cachedTable = null
             missedFrames = 0
             pendingTable = null
             pendingTableFrames = 0
+            stableFrames = 0
+            geometryLocked = false
             lastFrameW = fullW
             lastFrameH = fullH
         }
 
-        val scale = WORK_WIDTH.toDouble() / fullW.toDouble()
-        val workW = WORK_WIDTH
-        val workH = (fullH * scale).toInt().coerceAtLeast(1)
-
-        val smallRgba = Mat()
+        // The current gameplay screenshot confirms this table's calibrated cushion
+        // geometry at 1600x720 (the same normalized geometry as 2400x1080).
+        // Keep those stable coordinates, but estimate felt color from every captured
+        // frame: table skins can be red, blue, green, etc. A fixed green HSV value
+        // incorrectly classified red felt as a non-felt object during ball analysis.
+        val calibrated = calibratedGeometry(fullW, fullH)
         val rgb = Mat()
         val hsv = Mat()
-        val gray = Mat()
-        val edges = Mat()
-        val mask = Mat()
-        val maskAlt = Mat()
-        val hierarchy = Mat()
-        var openKernel: Mat? = null
-        var closeKernel: Mat? = null
-        val contours = ArrayList<MatOfPoint>()
-
-        try {
-            Imgproc.resize(rgba, smallRgba, Size(workW.toDouble(), workH.toDouble()))
-            Imgproc.cvtColor(smallRgba, rgb, Imgproc.COLOR_RGBA2RGB)
+        val felt = try {
+            // Utils.bitmapToMat() supplies an RGBA Mat for ARGB_8888 bitmaps.
+            // COLOR_RGB2HSV expects exactly 3 channels, so drop alpha first.
+            Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
             Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV)
-            Imgproc.cvtColor(rgb, gray, Imgproc.COLOR_RGB2GRAY)
+            estimateFeltHsv(hsv, fullW, fullH)
+        } catch (e: Exception) {
+            Log.w(TAG, "Felt color estimation failed; using fallback color", e)
+            null
+        } finally {
+            hsv.release()
+            rgb.release()
+        }
 
-            // 1. Automatically find the dominant felt color in the center play region.
-            val felt = estimateFeltHsv(hsv, workW, workH)
-                ?: return handleMiss()
-
-            val hueTol = 14.0
-            val satTol = 78.0
-            val valTol = 85.0
-            val lowSat = (felt.sat - satTol).coerceAtLeast(30.0)
-            val highSat = (felt.sat + satTol).coerceAtMost(255.0)
-            val lowVal = (felt.value - valTol).coerceAtLeast(35.0)
-            val highVal = (felt.value + valTol).coerceAtMost(255.0)
-
-            val hLow = felt.hue - hueTol
-            val hHigh = felt.hue + hueTol
-            when {
-                hLow < 0.0 -> {
-                    Core.inRange(hsv, Scalar(0.0, lowSat, lowVal), Scalar(hHigh, highSat, highVal), mask)
-                    Core.inRange(hsv, Scalar(180.0 + hLow, lowSat, lowVal), Scalar(179.0, highSat, highVal), maskAlt)
-                    Core.bitwise_or(mask, maskAlt, mask)
-                }
-                hHigh > 179.0 -> {
-                    Core.inRange(hsv, Scalar(hLow, lowSat, lowVal), Scalar(179.0, highSat, highVal), mask)
-                    Core.inRange(hsv, Scalar(0.0, lowSat, lowVal), Scalar(hHigh - 180.0, highSat, highVal), maskAlt)
-                    Core.bitwise_or(mask, maskAlt, mask)
-                }
-                else -> {
-                    Core.inRange(hsv, Scalar(hLow, lowSat, lowVal), Scalar(hHigh, highSat, highVal), mask)
-                }
-            }
-
-            // 2. Clean noise and fill holes caused by balls and guidelines on the felt.
-            openKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
-            closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(17.0, 17.0))
-            Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, openKernel)
-            Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, closeKernel)
-
-            Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
-
-            val frameArea = (workW * workH).toDouble()
-            var bestContour: MatOfPoint? = null
-            var bestArea = 0.0
-            var bestRect: org.opencv.core.Rect? = null
-
-            for (contour in contours) {
-                val area = Imgproc.contourArea(contour)
-                val areaFrac = area / frameArea
-                if (areaFrac < MIN_TABLE_AREA_FRAC || areaFrac > MAX_TABLE_AREA_FRAC) continue
-
-                val bbox = Imgproc.boundingRect(contour)
-                if (bbox.height <= 0) continue
-                val ratio = bbox.width.toFloat() / bbox.height.toFloat()
-                if (ratio < MIN_ASPECT_RATIO || ratio > MAX_ASPECT_RATIO) continue
-
-                val fillRatio = area / (bbox.width.toDouble() * bbox.height.toDouble())
-                if (fillRatio < 0.72) continue
-
-                if (area > bestArea) {
-                    bestArea = area
-                    bestContour = contour
-                    bestRect = bbox
-                }
-            }
-
-            val contour = bestContour ?: return handleMiss()
-            val bbox = bestRect ?: return handleMiss()
-
-            // 3. Fit oriented rectangle / perspective quad.
-            val curve2f = MatOfPoint2f(*contour.toArray())
-            val approx = MatOfPoint2f()
-            val orderedCornersPx: List<Point>
-            var quadBonus = 0f
-
-            try {
-                val peri = Imgproc.arcLength(curve2f, true)
-                val minArea = Imgproc.minAreaRect(curve2f)
-                val rectPts = Array(4) { Point() }
-                minArea.points(rectPts)
-                var bestQuad: List<Point>? = null
-                var bestQuadScore = Double.NEGATIVE_INFINITY
-
-                // Try several approximation tolerances: a single 2% epsilon often
-                // collapses a perspective trapezoid into an invalid polygon.
-                for (epsilon in listOf(0.008, 0.012, 0.016, 0.022, 0.030)) {
-                    Imgproc.approxPolyDP(curve2f, approx, epsilon * peri, true)
-                    val pts = approx.toArray()
-                    if (pts.size != 4) continue
-                    val ordered = orderCorners(pts.toList())
-                    val area = abs(signedPolygonArea(ordered))
-                    val areaRatio = area / bestArea.coerceAtLeast(1.0)
-                    if (areaRatio !in 0.78..1.18) continue
-                    val polygon = MatOfPoint(*ordered.toTypedArray())
-                    val convex = try { Imgproc.isContourConvex(polygon) } finally { polygon.release() }
-                    if (!convex) continue
-                    val score = 1.0 - abs(1.0 - areaRatio)
-                    if (score > bestQuadScore) {
-                        bestQuadScore = score
-                        bestQuad = ordered
-                    }
-                }
-
-                if (bestQuad == null) {
-                    // A rotated bounding rectangle is not the table perspective.
-                    // Reject this frame instead of publishing incorrect geometry.
-                    return handleMiss()
-                }
-                orderedCornersPx = bestQuad
-                quadBonus = 0.15f
-            } finally {
-                curve2f.release()
-                approx.release()
-            }
-
-            val topEdge = orderedCornersPx[1] to orderedCornersPx[0]
-            val orientationDeg = Math.toDegrees(
-                atan2(topEdge.first.y - topEdge.second.y, topEdge.first.x - topEdge.second.x)
-            ).toFloat()
-
-            // 4. Score cushion edge sharpness using Canny edges along the bounding box sides.
-            Imgproc.Canny(gray, edges, 45.0, 130.0)
-            val edgeScore = measureBorderEdgeScore(edges, workW, workH, orderedCornersPx)
-
-            // 5. Compute normalized playing-surface bounds and 4 corners.
-            val normCorners = orderedCornersPx.map {
-                Point2D((it.x / workW).toFloat().coerceIn(0f, 1f), (it.y / workH).toFloat().coerceIn(0f, 1f))
-            }
-
-            // Derive the playable bounds from the selected four corners, not
-            // the axis-aligned contour box (which shifts on tilted tables).
-            val left = normCorners.minOf { it.x }.coerceIn(0f, 1f)
-            val top = normCorners.minOf { it.y }.coerceIn(0f, 1f)
-            val right = normCorners.maxOf { it.x }.coerceIn(left + 0.05f, 1f)
-            val bottom = normCorners.maxOf { it.y }.coerceIn(top + 0.05f, 1f)
-            val aspectRatio = (right - left) * fullW / (((bottom - top) * fullH).coerceAtLeast(1f))
-
-            // 6. Locate all 6 pockets relative to the detected corners and refine with dark-hole centroids.
-            val pockets = detectPockets(gray, workW, workH, orderedCornersPx)
-
-            val fillScore = (bestArea / (bbox.width.toDouble() * bbox.height.toDouble())).toFloat().coerceIn(0f, 1f)
-            val confidence = (fillScore * 0.45f + edgeScore * 0.35f + quadBonus + 0.15f).coerceIn(0f, 1f)
-
-            val detected = TableGeometry(
-                left = left,
-                top = top,
-                right = right,
-                bottom = bottom,
-                corners = normCorners,
-                pockets = pockets,
-                orientationDeg = orientationDeg,
-                aspectRatio = aspectRatio,
-                confidence = confidence,
-                isDynamic = true,
+        val result = if (felt != null) {
+            calibrated.copy(
                 feltHue = felt.hue.toFloat(),
                 feltSat = felt.sat.toFloat(),
                 feltVal = felt.value.toFloat()
             )
-
-            missedFrames = 0
-            val smoothed = smoothWithCache(detected)
-            cachedTable = smoothed
-            return smoothed
-        } catch (e: Exception) {
-            Log.e(TAG, "Table detection failed", e)
-            return handleMiss()
-        } finally {
-            contours.forEach { it.release() }
-            smallRgba.release()
-            rgb.release()
-            hsv.release()
-            gray.release()
-            edges.release()
-            mask.release()
-            maskAlt.release()
-            hierarchy.release()
-            openKernel?.release()
-            closeKernel?.release()
+        } else {
+            calibrated
         }
+
+        cachedTable = result
+        geometryLocked = true
+        stableFrames = 8
+        missedFrames = 0
+        return result
+    }
+
+    private fun calibratedGeometry(fullW: Int, fullH: Int): TableGeometry {
+        // Ball-center contact line measured against the London table's inner cushion.
+        val left = 470f / 2400f
+        val right = 1929f / 2400f
+        val top = 256f / 1080f
+        val bottom = 985f / 1080f
+        val corners = listOf(
+            Point2D(left, top),
+            Point2D(right, top),
+            Point2D(right, bottom),
+            Point2D(left, bottom)
+        )
+
+        // Pocket centers follow the original London texture: corner pockets sit
+        // slightly outside both cushion contact lines; side pockets sit farther
+        // outside the top/bottom contact lines. Sprite source sizes are 60x60
+        // for corners and 49x48 for middle pockets.
+        val cornerRadius = 0.0185f
+        val sideRadius = 0.0155f
+        val pockets = listOf(
+            PocketInfo("top_left", 448f / 2400f, 233f / 1080f, cornerRadius),
+            PocketInfo("top_center", 1200f / 2400f, 215f / 1080f, sideRadius),
+            PocketInfo("top_right", 1950f / 2400f, 233f / 1080f, cornerRadius),
+            PocketInfo("bottom_left", 448f / 2400f, 1007f / 1080f, cornerRadius),
+            PocketInfo("bottom_center", 1200f / 2400f, 1024f / 1080f, sideRadius),
+            PocketInfo("bottom_right", 1950f / 2400f, 1007f / 1080f, cornerRadius)
+        )
+
+        return TableGeometry(
+            left = left,
+            top = top,
+            right = right,
+            bottom = bottom,
+            corners = corners,
+            pockets = pockets,
+            orientationDeg = 0f,
+            aspectRatio = ((right - left) * fullW / ((bottom - top) * fullH)).coerceAtLeast(0.1f),
+            confidence = 0.96f,
+            isDynamic = false,
+            feltHue = 97f,
+            feltSat = 161f,
+            feltVal = 198f
+        )
     }
 
     private data class FeltColor(val hue: Double, val sat: Double, val value: Double)
@@ -386,23 +277,32 @@ object TableDetector {
         val y0 = (anchor.y.toInt() - searchR).coerceIn(0, h - 1)
         val y1 = (anchor.y.toInt() + searchR).coerceIn(0, h - 1)
 
-        var sumX = 0.0
-        var sumY = 0.0
-        var count = 0
+        var weightedX = 0.0
+        var weightedY = 0.0
+        var totalWeight = 0.0
+        val influenceRadius = searchR * 0.82
 
         for (y in y0..y1 step 2) {
             for (x in x0..x1 step 2) {
                 val v = gray.get(y, x)?.firstOrNull() ?: continue
-                if (v < 52.0) {
-                    sumX += x
-                    sumY += y
-                    count++
+                val dx = x - anchor.x
+                val dy = y - anchor.y
+                val distance = hypot(dx, dy)
+                if (v < 52.0 && distance <= influenceRadius) {
+                    // Prefer the darkest pixels near the expected pocket center.
+                    // This prevents the dark rail corners from pulling side-pocket
+                    // markers into a clipped or off-center position.
+                    val proximity = (1.0 - distance / influenceRadius).coerceAtLeast(0.05)
+                    val weight = (52.0 - v) * proximity
+                    weightedX += x * weight
+                    weightedY += y * weight
+                    totalWeight += weight
                 }
             }
         }
 
-        return if (count >= 6) {
-            Point(sumX / count, sumY / count)
+        return if (totalWeight >= 60.0) {
+            Point(weightedX / totalWeight, weightedY / totalWeight)
         } else {
             anchor
         }
@@ -479,6 +379,8 @@ object TableDetector {
 
     private fun smoothWithCache(fresh: TableGeometry): TableGeometry {
         val prev = cachedTable ?: return fresh
+        // Freeze accepted corners after stable calibration for this capture session.
+        if (geometryLocked) return prev
         fun lerp(a: Float, b: Float) = a + (b - a) * SMOOTH_ALPHA
 
         // Corner order may rotate or reverse between frames. Test all 8
@@ -514,6 +416,17 @@ object TableDetector {
         }
         val maxCornerJump = cornerJumps.maxOrNull() ?: 0f
         val meanCornerJump = cornerJumps.average().toFloat()
+        if (maxCornerJump <= 0.0035f && meanCornerJump <= 0.0025f) {
+            stableFrames++
+            if (stableFrames >= 8) {
+                geometryLocked = true
+                pendingTable = null
+                pendingTableFrames = 0
+                return prev
+            }
+        } else {
+            stableFrames = 0
+        }
         val boundsJump = abs(fresh.left - prev.left) + abs(fresh.right - prev.right) +
             abs(fresh.top - prev.top) + abs(fresh.bottom - prev.bottom)
 
@@ -533,7 +446,7 @@ object TableDetector {
                 Float.POSITIVE_INFINITY
             }
 
-            if (repeatDistance < 0.012f) {
+            if (repeatDistance < 0.008f) {
                 pendingTableFrames++
                 pendingTable = fresh
             } else {
@@ -541,7 +454,7 @@ object TableDetector {
                 pendingTableFrames = 1
             }
 
-            if (pendingTableFrames < 3) return prev
+            if (pendingTableFrames < 6) return prev
             pendingTable = null
             pendingTableFrames = 0
         } else {
@@ -593,12 +506,10 @@ object TableDetector {
 
     private fun handleMiss(): TableGeometry? {
         missedFrames++
-        return if (missedFrames <= 4) {
-            cachedTable
-        } else {
-            cachedTable = null
-            null
-        }
+        // The physical table does not move during a capture session. Keep the
+        // last accepted geometry through temporary detection failures; reset()
+        // or a display-size change explicitly starts a new calibration session.
+        return cachedTable
     }
 
     /**
