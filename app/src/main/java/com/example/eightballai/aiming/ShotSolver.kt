@@ -52,9 +52,22 @@ object ShotSolver {
         aimY: Double,
         bounds: TableBounds = TableBounds(0.025, 0.975, 0.025, 0.975),
         ballRadius: Double = 1.0 / 69.0,
-        initialSpeed: Double = 1.25
+        initialSpeed: Double = 1.25,
+        powerPercent: Int? = null,
+        spinX: Double = 0.0,
+        spinY: Double = 0.0,
+        cueForceStat: Int = 5,
+        cueSpinStat: Int = 5
     ): List<RestingPosition> {
         if (cueIndex !in balls.indices || balls.size < 2) return emptyList()
+        // MiniClip power is nonlinear and depends on the equipped cue's Force stat.
+        // Until calibrated against captured matches, this is a tunable visual model.
+        val power = (powerPercent ?: 60).coerceIn(1, 100) / 100.0
+        val forceFactor = 0.82 + cueForceStat.coerceIn(1, 10) * 0.036
+        val launchSpeed = if (powerPercent == null) initialSpeed.coerceIn(0.25, 2.2)
+            else (0.28 + 1.72 * power.pow(1.28)) * forceFactor
+        val verticalSpin = spinY.coerceIn(-1.0, 1.0) * (cueSpinStat.coerceIn(1, 10) / 10.0)
+        val sideSpin = spinX.coerceIn(-1.0, 1.0) * (cueSpinStat.coerceIn(1, 10) / 10.0)
         val count = balls.size
         val x = DoubleArray(count) { balls[it].x.toDouble() }
         val y = DoubleArray(count) { balls[it].y.toDouble() }
@@ -64,14 +77,16 @@ object ShotSolver {
         val dy = aimY - y[cueIndex]
         val length = hypot(dx, dy)
         if (length < 1e-6) return emptyList()
-        vx[cueIndex] = dx / length * initialSpeed.coerceIn(0.25, 2.2)
-        vy[cueIndex] = dy / length * initialSpeed.coerceIn(0.25, 2.2)
+        vx[cueIndex] = dx / length * launchSpeed
+        vy[cueIndex] = dy / length * launchSpeed
 
         val radius = ballRadius.coerceIn(0.006, 0.025)
         val diameter = radius * 2.0
         val dt = 0.02
         val friction = 0.82
         val railLoss = 0.82
+        val sideRailEffect = 0.10 * sideSpin
+        val followDrawEffect = 0.08 * verticalSpin
         repeat(700) {
             var moving = false
             for (i in 0 until count) {
@@ -88,16 +103,20 @@ object ShotSolver {
                     if (x[i] < bounds.left + radius) {
                         x[i] = bounds.left + radius
                         vx[i] = abs(vx[i]) * railLoss
+                        vy[i] += sideRailEffect * speed * 0.18
                     } else if (x[i] > bounds.right - radius) {
                         x[i] = bounds.right - radius
                         vx[i] = -abs(vx[i]) * railLoss
+                        vy[i] -= sideRailEffect * speed * 0.18
                     }
                     if (y[i] < bounds.top + radius) {
                         y[i] = bounds.top + radius
                         vy[i] = abs(vy[i]) * railLoss
+                        vx[i] -= sideRailEffect * speed * 0.18
                     } else if (y[i] > bounds.bottom - radius) {
                         y[i] = bounds.bottom - radius
                         vy[i] = -abs(vy[i]) * railLoss
+                        vx[i] += sideRailEffect * speed * 0.18
                     }
                 } else {
                     vx[i] = 0.0
@@ -120,6 +139,11 @@ object ShotSolver {
                             vy[i] -= relative * ny
                             vx[j] += relative * nx
                             vy[j] += relative * ny
+                            // Follow/draw changes cue-ball travel after object contact.
+                            val tangentX = -ny
+                            val tangentY = nx
+                            vx[i] += tangentX * followDrawEffect * speed * 0.22
+                            vy[i] += tangentY * followDrawEffect * speed * 0.22
                         }
                         val overlap = (diameter - distance) * 0.505
                         x[i] -= nx * overlap
