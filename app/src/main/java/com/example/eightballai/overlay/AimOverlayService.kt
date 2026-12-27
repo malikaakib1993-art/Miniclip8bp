@@ -573,7 +573,7 @@ class AimOverlayService : Service() {
                                         cueRadiusLocal * 2.0
                             }
                             val objectBlocked = objectBalls.any { (other, point) ->
-                                other.trackId != targetBall.trackId &&
+                                other !== targetBall &&
                                     segmentDistance(point.x.toDouble(), point.y.toDouble(),
                                         targetLocal.x.toDouble(), targetLocal.y.toDouble(),
                                         pocketLocal.x.toDouble(), pocketLocal.y.toDouble()) <
